@@ -1,0 +1,88 @@
+[
+  {
+    "name": "field-list",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/course/customfield.php",
+    "caption": "Course custom fields: a category with two Pattern fields, a catalogue code and a funding reference",
+    "camp": true,
+    "actions": [
+      {
+        "wait-for": "#category-21"
+      }
+    ],
+    "clip": "#category-21",
+    "pad": 16
+  },
+  {
+    "name": "field-settings",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/course/customfield.php",
+    "caption": "The settings of a Pattern field: format, custom mask, regular expression, error message and storage",
+    "camp": true,
+    "actions": [
+      {
+        "wait-for": "tr[data-field-id=\"123\"]"
+      },
+      {
+        "click": "tr[data-field-id=\"123\"] [data-bs-toggle=\"dropdown\"]"
+      },
+      {
+        "click": "tr[data-field-id=\"123\"] [data-role=\"editfield\"]"
+      },
+      {
+        "wait-for": ".modal.show form"
+      }
+    ],
+    "viewport": "1440x1440"
+  },
+  {
+    "name": "course-form",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/course/edit.php?id=191",
+    "caption": "The course form with the mask applied: a catalogue code and a funding reference, both filled",
+    "camp": true,
+    "viewport": "1440x1100",
+    "actions": [
+      {
+        "click": "a.collapseexpand"
+      },
+      {
+        "wait": 800
+      }
+    ],
+    "clip": "#id_category_21",
+    "pad": 0
+  },
+  {
+    "name": "validation",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/course/edit.php?id=199",
+    "caption": "A funding reference that breaks the pattern is refused with the field's own error message, and nothing is saved",
+    "camp": true,
+    "viewport": "1440x1100",
+    "actions": [
+      {
+        "click": "a.collapseexpand"
+      },
+      {
+        "type": "#id_customfield_fundingref",
+        "text": "XY-2041/26"
+      },
+      {
+        "click": "#id_saveanddisplay"
+      },
+      {
+        "wait-for": "#id_error_customfield_fundingref"
+      },
+      {
+        "wait": 500
+      }
+    ],
+    "clip": "#id_category_21",
+    "pad": 0
+  }
+]
