@@ -1,0 +1,41 @@
+# CAMP listing (camp-registry.org): read with its screenshots from git at each `v*` tag.
+# Validate with `mdl camp lint`; the screenshots block is rewritten by `mdl shots` from
+# docs/screenshots/shots.json. Template: moodle-dev/templates/camp/listing.yml.
+name: Pattern custom field
+summary: "A single-line custom field with an input mask and server-side validation: CPF, CNPJ, CEP, phone numbers or your own mask and regex."
+description: |
+  A custom field type that behaves like core's "Short text" field and adds an input mask that
+  formats the value while the user types, and validation on the server before the value is
+  stored. It works wherever core custom fields do (course custom fields, and any other component
+  that uses the core custom field API).
+
+  - **Presets**: CPF and CNPJ (check digits; CNPJ numeric or alphanumeric), CEP, Brazilian phone
+    numbers, or a custom mask (`9` a digit, `A` a letter, `*` a letter or digit, `|` separates
+    alternatives).
+  - **Regular expression** (optional): anchored, matched against the stored value, with its own
+    error message; its run is bounded so a pattern cannot hang the server.
+  - **Store as**: formatted, or the typed characters only. Values are always shown formatted.
+  - **A public API**, `\customfield_pattern\api`, for components that keep values outside
+    `customfield_data`, such as a profile field.
+
+  Requires Moodle 5.2 (one branch per Moodle version: 5.1, 5.2 and 5.3). No required plugin and
+  no external service. Nothing needs configuring after installation. The plugin owns no database
+  tables, has no site settings and defines no capabilities. Personal data: it stores nothing of
+  its own; field settings live in core's `customfield_field` and values in `customfield_data`,
+  which core removes with the field or the instance. The privacy provider exports each value as
+  it is shown through core's custom field provider.
+labels:
+  - fully-free
+links:
+  docs: https://github.com/uaiblaine/moodle-customfield_pattern#readme
+  issues: https://github.com/uaiblaine/moodle-customfield_pattern/issues
+  changelog: https://github.com/uaiblaine/moodle-customfield_pattern/blob/MOODLE_502_STABLE/CHANGELOG.md
+screenshots:
+  - path: docs/screenshots/camp/01-field-list.png
+    caption: "Course custom fields: a category with two Pattern fields, a catalogue code and a funding reference"
+  - path: docs/screenshots/camp/02-field-settings.png
+    caption: "The settings of a Pattern field: format, custom mask, regular expression, error message and storage"
+  - path: docs/screenshots/camp/03-course-form.png
+    caption: "The course form with the mask applied: a catalogue code and a funding reference, both filled"
+  - path: docs/screenshots/camp/04-validation.png
+    caption: "A funding reference that breaks the pattern is refused with the field's own error message, and nothing is saved"
