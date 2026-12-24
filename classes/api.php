@@ -142,7 +142,9 @@ final class api {
      *
      * Uppercases the characters typed into `*` tokens. A value no mask alternative fits comes
      * back trimmed and otherwise untouched: this function is total, {@see self::validate()} is
-     * what rejects such a value. Normalising a normalised value returns it unchanged.
+     * what rejects such a value. Normalising a normalised value returns it unchanged, unless that value is raw
+     * and has the complete shape of an alternative with letters or digits for its only literals
+     * (`0800999999|99-99999999`); {@see self::format()} reads that one back too.
      *
      * @param array $config the configuration (see the class description)
      * @param string $raw the value as typed
@@ -156,7 +158,8 @@ final class api {
      * A stored value as it is shown: a raw-stored value gets its mask back
      *
      * A value that does not fit the current mask (stored under an earlier configuration) is
-     * returned as stored.
+     * returned as stored, and so is one with punctuation of its own that the mask would group in
+     * another way or complete with letters or digits.
      *
      * @param array $config the configuration (see the class description)
      * @param string $stored the value as stored
@@ -164,6 +167,22 @@ final class api {
      */
     public static function format(array $config, string $stored): string {
         return (new pattern(self::clean($config)))->format_for_display($stored);
+    }
+
+    /**
+     * What a stored value becomes when the configuration it was stored under is replaced by another one
+     *
+     * Only what stands between its letters and digits may change, as they are shown: see {@see local\rewrite}. A consumer
+     * that keeps values calls this for each of them after a change of settings, and writes what it returns.
+     *
+     * @param array $previous the configuration that was replaced (see the class description), empty when it is not known
+     * @param array $config the one in force
+     * @param string $stored the value as stored
+     * @return string|null the value to store, which is the given one when it is right as it is; null when it has to stay
+     *      although the configuration in force would not store it so
+     */
+    public static function rewrite(array $previous, array $config, string $stored): ?string {
+        return local\rewrite::value(self::clean($previous), self::clean($config), $stored);
     }
 
     /**

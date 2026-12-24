@@ -1,0 +1,146 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace customfield_pattern\task;
+
+use customfield_pattern\api;
+
+/**
+ * Rewrite the stored values of one pattern field in the shape its current settings store
+ *
+ * Queued after a field's settings change ({@see \customfield_pattern\field_controller::save()}), so
+ * that uniqueness and the My courses grouping, which read the stored value, keep seeing one shape.
+ * {@see api::rewrite()} says what a value becomes, from the settings that were replaced and the ones in force;
+ * it changes nothing but what stands between the letters and digits people see, and any other value stays as it is.
+ *
+ * Every change queues a task of its own, never "the one already there": that one may be running with
+ * the settings it read before the change. The settings are read under a lock per field, so the last
+ * task to run is the one that reads the last settings. Of several tasks waiting for a field, each rewrites the
+ * values that the settings it replaced had stored.
+ *
+ * Custom data: `fieldid`, and `previous`, the settings before the change (absent in a task queued
+ * by an earlier version, which reads every value as text typed without a mask).
+ *
+ * @package    customfield_pattern
+ * @copyright  2026 Anderson Blaine
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class renormalise_values extends \core\task\adhoc_task {
+    /** @var string Lock type; the resource is the field id. */
+    public const LOCK_TYPE = 'customfield_pattern_renormalise';
+
+    /** @var int Seconds to wait before trying again a field another task is rewriting. */
+    private const RETRY_DELAY = 60;
+
+    /**
+     * Queue a task for a field
+     *
+     * @param int $fieldid customfield_field id
+     * @param array $previous the {@see api} configuration the values were stored under
+     * @param int $nextruntime time before which it must not run, 0 for the next cron run
+     * @return void
+     */
+    public static function queue(int $fieldid, array $previous, int $nextruntime = 0): void {
+        $task = new self();
+        $task->set_custom_data((object) ['fieldid' => $fieldid, 'previous' => (object) $previous]);
+        if ($nextruntime > 0) {
+            $task->set_next_run_time($nextruntime);
+        }
+        \core\task\manager::queue_adhoc_task($task);
+    }
+
+    /**
+     * Rewrite the field's values, unless another task is doing so: then try again later
+     *
+     * @return void
+     */
+    public function execute() {
+        $fieldid = (int) ($this->get_custom_data()->fieldid ?? 0);
+        $previous = (array) ($this->get_custom_data()->previous ?? []);
+        $lock = \core\lock\lock_config::get_lock_factory(self::LOCK_TYPE)->get_lock((string) $fieldid, 0);
+        if (!$lock) {
+            mtrace("Custom field {$fieldid}: its values are being rewritten by another task, queued again.");
+            self::queue($fieldid, $previous, time() + self::RETRY_DELAY);
+            return;
+        }
+        try {
+            $this->rewrite_values($fieldid, $previous);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Rewrite the values that differ from what the current settings store only by what separates their letters and digits
+     *
+     * @param int $fieldid customfield_field id
+     * @param array $previous the configuration before the change, empty when unknown
+     * @return void
+     */
+    private function rewrite_values(int $fieldid, array $previous): void {
+        global $DB;
+        $field = $DB->get_record('customfield_field', ['id' => $fieldid, 'type' => 'pattern'], 'id, shortname, configdata');
+        if (!$field) {
+            return;
+        }
+
+        $config = json_decode((string) $field->configdata, true);
+        $config = is_array($config) ? $config : [];
+        $rewritten = 0;
+        $left = 0;
+        $rows = $DB->get_recordset('customfield_data', ['fieldid' => $fieldid], 'id', 'id, charvalue');
+        foreach ($rows as $row) {
+            $stored = (string) $row->charvalue;
+            if (trim($stored) === '') {
+                continue;
+            }
+            $normalised = api::rewrite($previous, $config, $stored);
+            if ($normalised === null) {
+                $left++;
+            } else if ($normalised !== $stored) {
+                $this->rewrite_value((int) $row->id, $stored, $normalised);
+                $rewritten++;
+            }
+        }
+        $rows->close();
+
+        mtrace("Custom field {$field->shortname}: {$rewritten} values in another shape rewritten, unless saved meanwhile; " .
+            "{$left} left as stored: the current settings reject them, or would change their letters or digits.");
+    }
+
+    /**
+     * Write one value in its new shape, unless it changed after it was read
+     *
+     * The recordset is a snapshot that may be minutes old. A value saved meanwhile went through the
+     * data controller, so it already has the current shape. The comparison is case-sensitive: under
+     * MySQL's default collations a correction of the case alone would read as no change.
+     *
+     * @param int $id customfield_data id
+     * @param string $stored the value as it was read
+     * @param string $normalised the value in its new shape
+     * @return void
+     */
+    protected function rewrite_value(int $id, string $stored, string $normalised): void {
+        global $DB;
+        $unchanged = $DB->sql_equal('charvalue', ':stored');
+        $DB->execute(
+            "UPDATE {customfield_data}
+                SET charvalue = :charvalue, value = :textvalue, timemodified = :now
+              WHERE id = :id AND {$unchanged}",
+            ['charvalue' => $normalised, 'textvalue' => $normalised, 'now' => time(), 'id' => $id, 'stored' => $stored]
+        );
+    }
+}

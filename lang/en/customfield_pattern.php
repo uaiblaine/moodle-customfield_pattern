@@ -50,7 +50,7 @@ $string['mask_help'] = 'The shape of the value. In the mask:
 * \\* stands for a letter or a digit (letters are converted to upper case);
 * any other character is copied into the value as it is.
 
-Separate alternative masks with |, for example (99) 9999-9999|(99) 99999-9999: the alternative that fits the number of characters typed is used.';
+Separate alternative masks with |, for example (99) 9999-9999|(99) 99999-9999: the first alternative that the letters and digits typed fill completely is used.';
 $string['maxlength'] = 'Maximum number of characters';
 $string['pluginname'] = 'Pattern';
 $string['preset'] = 'Format';
