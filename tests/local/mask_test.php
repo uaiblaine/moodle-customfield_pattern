@@ -40,6 +40,8 @@ final class mask_test extends \basic_testcase {
         $ddi = ['+55 (99) 99999-9999'];
         $ddis = ['+55 (99) 9999-9999', '+55 (99) 99999-9999'];
         $zero = ['0(99) 9999-9999', '0(99) 99999-9999'];
+        $longzero = ['0(99) 99999-9999'];
+        $us = ['+1 (999) 999-9999'];
         $toll = ['0800999999', '99-99999999'];
         return [
             // A literal that is a digit, against values that begin with the same digit.
@@ -50,6 +52,22 @@ final class mask_test extends \basic_testcase {
             'typed without the prefix' => ['(51) 99123-4567', $ddi, '+55 (51) 99123-4567', '51991234567'],
             'typed without a prefix it begins as' => ['(55) 99123-4567', $ddi, '+55 (55) 99123-4567', '55991234567'],
             'one digit short is still refused' => ['5199123456', $ddi, null, null],
+            // The prefix typed and as many digits missing as it has: the prefix is not the area code.
+            'prefix typed, two digits short' => ['+55 (11) 99123-45', $ddi, null, null],
+            'the same with spaces only' => ['55 11 99123 45', $ddi, null, null],
+            'the same with a plus sign and spaces' => ['+55 11 99123 45', $ddi, null, null],
+            'prefix typed, area code forgotten' => ['+55 99123-4567', $ddi, null, null],
+            'prefix typed, one digit short of the short alternative' => ['+55 (11) 3333-444', $ddis, null, null],
+            'prefix of one digit typed, one digit short' => ['+1 (212) 555-123', $us, null, null],
+            'prefix of one digit, typed whole' => ['+1 (212) 555-1234', $us, '+1 (212) 555-1234', '2125551234'],
+            'value of a mask that was one digit shorter' => ['0(11) 3333-4444', $longzero, null, null],
+            'the same digits, punctuated without the literal' => ['(01) 13333-4444', $longzero, '0(01) 13333-4444', '01133334444'],
+            'without the prefix, one digit short' => ['(55) 99123-456', $ddis, null, null],
+            'without the prefix, one digit long' => ['(51) 99123-45678', $ddi, null, null],
+            'without the prefix, spaces where the mask has punctuation' =>
+                [' 55 99123 4567 ', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'literal in the middle left out, a space in its place' => ['1 11', ['9199'], '1111', '111'],
+            'part of the literals typed, with punctuation' => ['+5 (11) 99123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
             'the long alternative, not a misread short one' => ['51991234567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the same, typed without the prefix' => ['(51) 99123-4567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the short alternative' => ['5132345678', $ddis, '+55 (51) 3234-5678', '5132345678'],

@@ -12,17 +12,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `+55 (99) 99999-9999` stored as typed characters only, a number of area code 51 or 55 lost its first
   digits to the mask's `+55`: it was shown without the mask, could not be saved again and was dropped by an
   upload, or, with a second alternative, was shown and stored as another number. Stored values are now read
-  as the characters of the mask's tokens first, typed values may leave such literals out (`(51)
-  99123-4567`), and a value with the complete shape of an alternative always takes that one. A number that was
+  as the characters of the mask's tokens first, values that arrive whole (pasted, uploaded, sent by
+  a web service) may leave such literals out (`(51) 99123-4567`), and a value with the complete shape of an
+  alternative always takes that one. The punctuation of a value read without its literals has to agree with the
+  mask, so `+55 (11) 99123-45`, two digits short, is refused as before. A number that was
   already stored wrong cannot be told apart and has to be corrected by hand.
-- **The typing formatter accepts every value the field accepts.** With alternatives that differ in letters and
+- **The typing formatter no longer deletes what another alternative takes.** With alternatives that differ in letters and
   digits (`AAA-9999|AAA9A99`) it chose one by the number of characters alone and deleted what did not fit, so
-  `ABC1D23` could not be typed. It now takes the alternative that keeps what was typed, and reads a pasted
-  value as the server does. The help of "Custom mask" says which alternative is used.
+  `ABC1D23` could not be typed. It now takes the alternative that keeps what was typed, and reads a value that
+  arrives whole, pasted or filled in by the browser, as the server does. Typed key by key, a value that begins with
+  the same digit as a literal of the mask (`+55`) still has to be typed with the literal. The help of
+  "Custom mask" says which alternative is used.
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
-  A value the new settings reject stays as it is, and a value saved while the task runs is kept.
+  A value the new settings reject, or would read other characters out of than the earlier ones did, stays as it is,
+  and a value saved while the task runs is kept.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the
   `core_course_create_courses` and `core_course_update_courses` web services. The field keeps the value it had and
   reports the refusal through `debugging()` at developer level; before this the next person to save the course form

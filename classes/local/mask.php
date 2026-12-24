@@ -183,6 +183,10 @@ final class mask {
      * 4. no alphanumeric literal was typed;
      * 5. each alphanumeric literal was typed where the value has that character.
      *
+     * The last two are guesses about characters that look like a literal, so the punctuation and the
+     * spaces of the value must agree with them ({@see self::punctuation_fits()}). `+55 (11) 99123-45` has
+     * the eleven digits of `+55 (99) 99999-9999`, but not as an area code 55: it is two digits short.
+     *
      * A value longer, in bytes, than {@see self::INPUT_BYTES_PER_MASK_CHARACTER} times the
      * longest alternative fits nothing, before it is split: whitespace and literals are dropped
      * in any number, so without this bound a request of megabytes would be split into one string
@@ -209,10 +213,14 @@ final class mask {
 
         $typed = self::chars($value);
         $chars = [];
+        $gaps = [[]];
         foreach ($typed as $char) {
             if (self::is_alphanumeric($char)) {
                 $chars[] = $char;
-            } else if (!isset($droppable[$char]) && !preg_match('/^\s$/u', $char)) {
+                $gaps[] = [];
+            } else if (isset($droppable[$char]) || self::is_blank($char)) {
+                $gaps[count($chars)][] = $char;
+            } else {
                 return null;
             }
         }
@@ -228,7 +236,7 @@ final class mask {
             array_unshift($readings, self::LITERALS_LEFT_OUT);
         }
         foreach ($readings as $reading) {
-            $result = self::first_fit($chars, $alternatives, $reading);
+            $result = self::first_fit($chars, $alternatives, $reading, $gaps);
             if ($result !== null) {
                 return $result;
             }
@@ -264,11 +272,12 @@ final class mask {
      * @param array $chars the input's ASCII letters and digits, in order
      * @param array $alternatives list of alternative masks
      * @param int $reading one of the LITERALS_* constants
+     * @param array $gaps see {@see self::apply_one()}
      * @return array|null see {@see self::apply()}
      */
-    private static function first_fit(array $chars, array $alternatives, int $reading): ?array {
+    private static function first_fit(array $chars, array $alternatives, int $reading, array $gaps = []): ?array {
         foreach ($alternatives as $alternative) {
-            $result = self::apply_one($chars, $alternative, $reading);
+            $result = self::apply_one($chars, $alternative, $reading, $gaps);
             if ($result !== null) {
                 return $result;
             }
@@ -305,10 +314,17 @@ final class mask {
      * @param array $chars the input's ASCII letters and digits, in order
      * @param string $alternative one alternative mask
      * @param int $reading one of the LITERALS_* constants
+     * @param array $gaps the other characters typed before each of them and after the last, a list per
+     *      position; a reading that guesses is checked against them, and nothing is checked when empty
      * @return array|null see {@see self::apply()}
      */
-    private static function apply_one(array $chars, string $alternative, int $reading): ?array {
+    private static function apply_one(array $chars, string $alternative, int $reading, array $gaps = []): ?array {
         $count = count($chars);
+        $guessed = $reading !== self::LITERALS_BY_RUN;
+        // The mask's punctuation since the last character taken, or since a literal read as left out: what
+        // stands before such a literal goes with it.
+        $punctuation = [];
+        $blankfits = true;
         $position = 0;
         $literalsuntil = 0;
         $masked = '';
@@ -319,6 +335,11 @@ final class mask {
                 if ($position >= $count || !self::fits($maskchar, $chars[$position])) {
                     return null;
                 }
+                if ($guessed && !self::punctuation_fits($gaps[$position] ?? [], $punctuation, $blankfits)) {
+                    return null;
+                }
+                $punctuation = [];
+                $blankfits = false;
                 $char = $maskchar === '*' ? strtoupper($chars[$position]) : $chars[$position];
                 $masked .= $char;
                 $raw .= $char;
@@ -328,11 +349,18 @@ final class mask {
 
             $masked .= $maskchar;
             if (!self::is_alphanumeric($maskchar)) {
+                $punctuation[] = $maskchar;
+                $blankfits = true;
                 continue;
             }
+            $blankfits = true;
             if ($reading === self::LITERALS_BY_CHARACTER) {
                 if ($position < $count && strcasecmp($chars[$position], $maskchar) === 0) {
+                    if (!self::punctuation_fits($gaps[$position] ?? [], $punctuation, true)) {
+                        return null;
+                    }
                     $position++;
+                    $blankfits = false;
                 }
             } else if ($reading === self::LITERALS_BY_RUN && $index >= $literalsuntil) {
                 $run = self::literal_run($maskchars, $index);
@@ -341,11 +369,37 @@ final class mask {
                     $position += strlen($run);
                 }
             }
+            $punctuation = [];
         }
-        if ($position !== $count) {
+        if ($position !== $count || ($guessed && !self::punctuation_fits($gaps[$count] ?? [], $punctuation, true))) {
             return null;
         }
         return ['masked' => $masked, 'raw' => $raw];
+    }
+
+    /**
+     * Whether what was typed between two letters or digits is what the mask has there, or part of it
+     *
+     * @param array $typed the characters typed there, neither letters nor digits
+     * @param array $punctuation the mask's non-alphanumeric literals there, in order
+     * @param bool $blankfits whether a blank may stand there: the mask has a literal, or it is an end of the value
+     * @return bool
+     */
+    private static function punctuation_fits(array $typed, array $punctuation, bool $blankfits): bool {
+        foreach ($typed as $char) {
+            if (self::is_blank($char)) {
+                if (!$blankfits) {
+                    return false;
+                }
+                continue;
+            }
+            $found = array_search($char, $punctuation, true);
+            if ($found === false) {
+                return false;
+            }
+            $punctuation = array_slice($punctuation, $found + 1);
+        }
+        return true;
     }
 
     /**
@@ -390,6 +444,16 @@ final class mask {
      */
     private static function is_alphanumeric(string $char): bool {
         return (bool) preg_match('/^[0-9A-Za-z]$/', $char);
+    }
+
+    /**
+     * Whether a character is whitespace
+     *
+     * @param string $char one character
+     * @return bool
+     */
+    private static function is_blank(string $char): bool {
+        return (bool) preg_match('/^\s$/u', $char);
     }
 
     /**

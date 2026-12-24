@@ -164,8 +164,9 @@ class field_controller extends \core_customfield\field_controller {
             return;
         }
         $before = json_decode((string) $before, true);
-        if (self::value_settings(is_array($before) ? $before : []) !== self::value_settings($this->get_config())) {
-            renormalise_values::queue((int) $this->get('id'));
+        $previous = self::value_settings(is_array($before) ? $before : []);
+        if ($previous !== self::value_settings($this->get_config())) {
+            renormalise_values::queue((int) $this->get('id'), $previous);
         }
     }
 

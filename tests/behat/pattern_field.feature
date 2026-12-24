@@ -9,8 +9,9 @@ Feature: Typing into a Pattern custom field
       | name      | component   | area   | itemid |
       | Documents | core_course | course | 0      |
     And the following "custom fields" exist:
-      | name  | category  | type    | shortname | configdata                                                                                                 |
-      | Plate | Documents | pattern | plate     | {"preset":"custom","mask":"AAA-9999\|AAA9A99","storeformat":"masked","maxlength":"100","displaysize":"20"} |
+      | name  | category  | type    | shortname | configdata                                                                                                   |
+      | Plate | Documents | pattern | plate     | {"preset":"custom","mask":"AAA-9999\|AAA9A99","storeformat":"masked","maxlength":"100","displaysize":"20"}   |
+      | Phone | Documents | pattern | phone     | {"preset":"custom","mask":"+55 (99) 99999-9999","storeformat":"masked","maxlength":"100","displaysize":"20"} |
     And the following "courses" exist:
       | fullname | shortname |
       | Course 1 | C1        |
@@ -30,3 +31,16 @@ Feature: Typing into a Pattern custom field
     And I am on the "C1" "course editing" page
     And I expand all fieldsets
     And the field "Plate" matches value "ABC-1234"
+
+  Scenario: A number typed with the prefix of the mask is kept, and refused when digits are missing
+    Given I am on the "C1" "course editing" page logged in as "admin"
+    And I expand all fieldsets
+    When I set the field "Phone" to "+55 (11) 99123-45"
+    And I press "Save and display"
+    Then I should see "The value does not match the expected format: +55 (99) 99999-9999."
+    And the field "Phone" matches value "+55 (11) 99123-45"
+    And I set the field "Phone" to "+55 (51) 99123-4567"
+    And I press "Save and display"
+    And I am on the "C1" "course editing" page
+    And I expand all fieldsets
+    And the field "Phone" matches value "+55 (51) 99123-4567"

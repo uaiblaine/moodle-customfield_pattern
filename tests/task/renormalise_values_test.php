@@ -19,6 +19,7 @@ namespace customfield_pattern\task;
 use customfield_pattern\field_controller;
 use customfield_pattern\refusing_lock_factory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -180,6 +181,10 @@ final class renormalise_values_test extends \advanced_testcase {
         // The first task may be running with the settings it read: a second change needs its own.
         $this->configure($field, ['storeformat' => 'masked']);
         $this->assertCount(2, $this->queued());
+        // Also when it is the same change over again.
+        $this->configure($field, ['storeformat' => 'raw']);
+        $this->configure($field, ['storeformat' => 'masked']);
+        $this->assertCount(4, $this->queued());
     }
 
     /**
@@ -208,6 +213,90 @@ final class renormalise_values_test extends \advanced_testcase {
         $this->assertSame('11.222.333/0001-82', $this->stored($field, $rejected)->charvalue);
         $this->assertSame('', $this->stored($field, $empty)->charvalue);
         $this->assertSame(self::CNPJ_RAW, $this->stored($otherfield, $untouched)->charvalue);
+    }
+
+    /**
+     * Masks changed under a stored value that keeps its literals
+     *
+     * @return array
+     */
+    public static function changed_mask_provider(): array {
+        return [
+            'one more digit' => ['0(99) 9999-9999', '0(99) 99999-9999', '0(11) 3333-4444', '0(11) 3333-4444'],
+            'one more digit, no punctuation' => ['099999999', '0999999999', '011112222', '011112222'],
+            'other punctuation' => ['0(99) 9999-9999', '0-(99) 9999-9999', '0(11) 3333-4444', '0-(11) 3333-4444'],
+            'other punctuation, digits that begin as the literal' => ['0-999', '0-9-99', '0-012', '0-0-12'],
+        ];
+    }
+
+    /**
+     * The rewrite never takes a literal of the earlier mask for one of the value's own characters
+     *
+     * @param string $before the mask the value was stored under
+     * @param string $after the mask that replaces it
+     * @param string $value the stored value
+     * @param string $expected the value after the task
+     * @return void
+     */
+    #[DataProvider('changed_mask_provider')]
+    public function test_a_literal_never_becomes_part_of_the_value(
+        string $before,
+        string $after,
+        string $value,
+        string $expected
+    ): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => $before]);
+        $course = $this->store($field, $value);
+
+        $this->configure($field, ['mask' => $after]);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame($expected, $this->stored($field, $course)->charvalue);
+        $this->assertSame($expected, $this->stored($field, $course)->value);
+    }
+
+    /**
+     * A raw value that begins as the mask's literals is all its own: it gets them in front
+     *
+     * @return void
+     */
+    public function test_a_raw_value_that_begins_as_the_literals_is_rewritten(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '+55 (99) 99999-9999', 'storeformat' => 'raw']);
+        $course = $this->store($field, '55991234567');
+
+        $this->configure($field, ['storeformat' => 'masked']);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame('+55 (55) 99123-4567', $this->stored($field, $course)->charvalue);
+
+        // Back to raw, under a mask two digits shorter: its first digits are not the prefix.
+        $this->configure($field, ['storeformat' => 'raw']);
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame('55991234567', $this->stored($field, $course)->charvalue);
+        $this->configure($field, ['mask' => '+55 (99) 9999-999']);
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame('55991234567', $this->stored($field, $course)->charvalue);
+    }
+
+    /**
+     * A raw value that looks like another alternative with its literals is not reduced to that one's characters
+     *
+     * @return void
+     */
+    public function test_a_raw_value_with_the_shape_of_another_alternative_stays(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '0800999999|99-99999999', 'storeformat' => 'raw']);
+        $course = $this->store($field, '0800123456');
+        $typed = $this->store($field, '08-00123456');
+
+        $this->configure($field, ['maxlength' => 50]);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame('0800123456', $this->stored($field, $course)->charvalue);
+        // Control: a value stored with its punctuation is rewritten.
+        $this->assertSame('0800123456', $this->stored($field, $typed)->charvalue);
     }
 
     /**
@@ -266,8 +355,9 @@ final class renormalise_values_test extends \advanced_testcase {
         global $CFG;
         $field = $this->create_field(['preset' => 'cnpj', 'storeformat' => 'raw']);
         $course = $this->store($field, self::CNPJ);
+        $previous = (object) ['preset' => 'cnpj', 'storeformat' => 'masked'];
         $task = new renormalise_values();
-        $task->set_custom_data((object) ['fieldid' => $field->get('id')]);
+        $task->set_custom_data((object) ['fieldid' => $field->get('id'), 'previous' => $previous]);
 
         $CFG->lock_factory = refusing_lock_factory::class;
         refusing_lock_factory::$asked = [];
@@ -278,6 +368,7 @@ final class renormalise_values_test extends \advanced_testcase {
         $tasks = $this->queued();
         $this->assertCount(1, $tasks);
         $this->assertGreaterThan(time(), (int) reset($tasks)->get_next_run_time());
+        $this->assertEquals($previous, reset($tasks)->get_custom_data()->previous);
 
         // Control: with the lock free the same task rewrites.
         unset($CFG->lock_factory);
