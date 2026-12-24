@@ -36,7 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
   A value is rewritten only when the earlier settings that would store it exactly as it is read the same characters in
   it. They are remembered while such a value is left, so correcting a wrong setting (a regular expression that rejected
-  every value) rewrites what the wrong one left. One the new settings reject, or that can be read in two ways, stays as it
+  every value) rewrites what the wrong one left. A value that the
+  current mask shows unchanged, with all its letters and digits for typed characters, belongs to the current settings
+  (`2026/0123` after `2026/9999` became `9999/9999`). Text typed while the format was "None" is read as if it were
+  typed under the new mask. One the new settings reject, or that can be read in two ways, stays as it
   is, as does every value they accept when the format is changed to "None", and a value saved while the task runs is kept.
 - **Saving a form does not rewrite a value nobody touched**, which the current mask could read as another one when it was
   stored under an earlier mask.
