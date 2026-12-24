@@ -34,9 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
-  A value is rewritten only when the earlier settings that would store it exactly as it is read the same characters in
-  it. They are remembered while such a value is left, so correcting a wrong setting (a regular expression that rejected
-  every value) rewrites what the wrong one left. A value that the
+  A value is rewritten when only its punctuation changes, or when the earlier settings that would store it exactly as it is
+  all lead to the same new value. They are remembered while such a value is left, so correcting a wrong setting (a regular
+  expression that rejected every value) rewrites what the wrong one left. Letters and digits of the mask are put in or taken
+  out, never replaced: `2026/0123` stays as it is when `2026/9999` becomes `2027/9999`. A value that the
   current mask shows unchanged, with all its letters and digits for typed characters, belongs to the current settings
   (`2026/0123` after `2026/9999` became `9999/9999`). Text typed while the format was "None" is read as if it were
   typed under the new mask. One the new settings reject, or that can be read in two ways, stays as it
