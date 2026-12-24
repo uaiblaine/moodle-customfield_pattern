@@ -107,7 +107,7 @@ the characters to fill: under `2026/999` that field takes `202` as a whole value
 
 | Path | Checked |
 |---|---|
-| The forms of the area that uses the field (course settings, for example) and the upload courses tool | yes, with the error under the field or in the tool's report |
+| The forms of the area that uses the field (course settings, for example) and the upload courses tool | yes, with the error under the field or in the tool's report. An upload reads every value as newly typed: leave out of the file a value shown in an earlier shape, or it is stored as the present mask reads it |
 | Callers that save without validating, such as the `core_course_create_courses` and `core_course_update_courses` web services | not reported: the call succeeds, but the field refuses to store a value the pattern rejects and keeps the one it had; with developer debugging on, the refusal is reported through `debugging()`. Uniqueness is not checked on these paths, as for every core field type |
 | Restoring or copying a course | no: core writes the value from the backup as it is |
 
