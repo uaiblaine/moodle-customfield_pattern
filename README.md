@@ -70,25 +70,32 @@ Usage
 There is no escape: `9`, `A`, `*` and `|` cannot be literals. With alternatives, the first
 one that the letters and digits typed fill completely wins (`(99) 9999-9999|(99) 99999-9999` takes
 ten or eleven digits, `AAA-9999|AAA9A99` both kinds of vehicle plate). Users may type the value with
-or without the literals and with spaces; anything else is rejected.
+or without the literals and with spaces; anything else is rejected. So is a value whose punctuation shows that
+digits of a longer alternative are missing: `(5) 95523-4555` is not the number `(59) 5523-4555`.
 
-A literal may be a letter or a digit, as in `+55 (99) 99999-9999`. It may be typed or left out like any
-other, also when the value begins with the same digits: `+55 (55) 99123-4567`, `(55) 99123-4567`
-and `55991234567` are one number. In such a value the punctuation and spaces have to be where the mask has
-them: `+55 (11) 99123-45`, two digits short, is refused and not read as a number of area code 55, and so is
-`+51 912 345 678`, a number of another country. A value that is the beginning of a longer one, literals included,
-is refused as well: under `5599999999999`, `55119912345` is two digits short and not a number of area code 55, and
-under `2026/999`, `202` is the beginning of the literals and not the number 202, which has to be typed `2026/202`.
+A literal may be a letter or a digit, as in `+55 (99) 99999-9999`. A group of them may be typed or left out,
+whole, also when the value begins with the same digits: `+55 (55) 99123-4567`, `(55) 99123-4567` and `55991234567`
+are one number. **A value that leaves such literals out is accepted only when it cannot be read in another way**,
+since digits that are missing would otherwise be made up for by the literals:
 
-That holds for a value that arrives whole: pasted, filled in by the browser, uploaded or sent by a web
-service. **Typed key by key in the form, a value that begins with the same digit as the literal needs the
-literal**: the formatter takes a first `5` for the 5 of `+55`, so a number of area code 51 has to be typed
-from the `+55` on. Typed without it, it shows as another number (`+55 (19) ...`), which the field may accept.
+- its punctuation and spaces have to be where the mask has them, and nowhere else. `95/26` under `9999/26`,
+  `+51 912 345 678`, a number of another country, and `(11) 9 9123-4567`, with a space the mask does not have, are refused;
+- it must not read as a value with its literals typed and other characters missing. `+55 (11) 99123-45` is two
+  digits short and not a number of area code 55. `55 99123 4567` may be a number of area code 55 or one without its
+  area code: `(55) 99123-4567` says which. Under `5599999999999`, `55119912345` is two digits short; under `2026/999`,
+  `202` is the beginning of the literals, and the number 202 has to be typed `2026/202`.
 
-Any other value of letters and digits only is read without the
-literals when it fills the mask that way, so avoid alternatives that differ only by such a literal
+With all its literals typed a value may have any spaces and punctuation of the mask: `+55 11 9 9123-4567`. A value of
+letters and digits only is read without the literals when it fills the mask that way, whatever punctuation is
+missing from it (`9526` under `9999/26` is `9526/26`), so avoid alternatives that differ only by such a literal
 (`0(99) 9999-9999|0(99) 99999-9999`): there `01133334444` can mean two numbers, and
 `0(11) 3333-4444` has to be typed whole.
+
+That holds for a value that arrives whole: pasted, filled in by the browser, uploaded or sent by a web
+service. The form formats a pasted value when the field would accept it, and leaves any other as it is, to be refused
+on save. **Typed key by key in the form, a value that begins with the same digit as the literal needs the
+literal**: the formatter takes a first `5` for the 5 of `+55`, so a number of area code 51 has to be typed
+from the `+55` on. Typed without it, it shows as another number (`+55 (19) ...`), which the field may accept.
 
 **With "Store as" set to "Typed characters only", a mask with letters or digits as literals needs
 punctuation.** What that field stores has no literals, so under `5599999999999` it has to take `55119912345` as a
@@ -190,9 +197,12 @@ tables, through core's custom field API:
 
 Changing a field's format, mask, regular expression, maximum length or "Store as" queues an adhoc task
 that rewrites the field's stored values in the new shape on the next cron run, so that uniqueness and
-the My courses grouping keep comparing one shape. A stored value the new settings reject, or
-would read other characters out of than the earlier ones did, is left as it is, and so is every value they accept
-when the format is changed to "None": a field that stored typed characters only then shows them without punctuation.
+the My courses grouping keep comparing one shape. Only a value in one of the two shapes of the settings before the
+change, formatted or typed characters only, is rewritten, from its typed characters. Any other is left as it is: one
+the new settings reject, and one an earlier change already left, whose old literals another mask could read as part of
+the value. So is every value the new settings accept when the format is changed to "None": a field that stored typed
+characters only then shows them without punctuation. When the format was "None" before, the new mask's own two shapes
+are the ones that are rewritten. Saving the form with a value nobody touched does not rewrite it either.
 
 Like core's "Short text" field, its privacy provider is a `null_provider` that also implements
 core's `customfield_provider`: when the component that owns a custom field area exports a user's
@@ -216,8 +226,8 @@ Troubleshooting
 - **The mask does not format while typing**: the AMD build is missing or stale; the server
   still normalises and validates the value on save.
 - **A value stored under an earlier mask shows unformatted**: after a change of settings an adhoc task
-  rewrites every value the new settings accept (run cron, or `admin/cli/adhoc_task.php --execute`);
-  a value they reject is shown as stored and must be corrected the next time its form is saved.
+  rewrites the values stored under the settings before the change that the new ones accept (run cron, or
+  `admin/cli/adhoc_task.php --execute`); any other is shown as stored until somebody types it again.
 - **Two courses hold the same unique value in different shapes**: the settings were changed under a
   version that did not rewrite stored values. Change "Store as", save, change it back and save, then
   run cron.

@@ -230,6 +230,21 @@ final class data_controller_test extends \advanced_testcase {
     }
 
     /**
+     * A course without a value gets the default stored when the form is saved with it
+     *
+     * @return void
+     */
+    public function test_an_untouched_default_is_stored(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $where = ['fieldid' => $this->fields['free']->get('id'), 'instanceid' => $course->id];
+        $this->assertFalse($DB->record_exists('customfield_data', $where));
+
+        $this->category->get_handler()->instance_form_save((object) ['id' => $course->id, 'customfield_free' => 'abc']);
+        $this->assertSame('abc', $DB->get_field('customfield_data', 'charvalue', $where));
+    }
+
+    /**
      * The handler's validation reports each rule on its element; valid values report nothing
      *
      * @return void

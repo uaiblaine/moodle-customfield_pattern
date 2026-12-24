@@ -1,2 +1,2 @@
-# mask::is_unfinished(): a value not separated as the mask is counts as its beginning.
-s~!\$matches \|\| !\$separated \|\| ~!\$matches || ~s;
+# mask::reads_otherwise(): characters typed together count as separated by the punctuation of the mask.
+s~\? !\$apart \|\| \$position === 0 \|\| \$unseparated\n~? true\n~s;

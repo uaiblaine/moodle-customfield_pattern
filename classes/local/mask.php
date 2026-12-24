@@ -25,9 +25,8 @@ namespace customfield_pattern\local;
  * escape, so `9`, `A`, `*` and `|` cannot be literals.
  *
  * A literal that is itself a letter or a digit (the 55 of `+55 (99) 99999-9999`) may be typed or
- * left out, and typed characters look the same either way, so the readings are tried in an order
- * ({@see self::apply()}), each over every alternative before the next one is tried: an alternative
- * that fits only by a looser reading must not win over one that fits as typed.
+ * left out, and typed characters look the same either way. A value that can be read in both ways is
+ * refused, unless one reading takes it as it was typed ({@see self::apply()}).
  *
  * The client-side twin is amd/src/mask.js: it applies the same tokens while the user types,
  * but leniently (it drops what does not fit), and the same readings to a pasted value, while
@@ -47,13 +46,6 @@ final class mask {
      *          a bound on the per-character array a value is split into.
      */
     public const INPUT_BYTES_PER_MASK_CHARACTER = 4;
-
-    /** @var int Reading: no letter or digit of the input is a literal, every one fills a token. */
-    private const LITERALS_LEFT_OUT = 0;
-    /** @var int Reading: a run of alphanumeric literals was typed when the input has the whole run there. */
-    private const LITERALS_BY_RUN = 1;
-    /** @var int Reading: an alphanumeric literal was typed when the input has that character there. */
-    private const LITERALS_BY_CHARACTER = 2;
 
     /**
      * Split a mask setting into its alternatives
@@ -171,28 +163,22 @@ final class mask {
     /**
      * Fit a typed value into the first alternative it matches
      *
-     * The input may be typed with or without the literals. Whitespace and any non-alphanumeric
-     * literal of any alternative are dropped before matching. Every other character must fill a
-     * token of the right class or be an alphanumeric literal typed along, all tokens must be filled
-     * and nothing may be left over. The readings, in order:
+     * Whitespace and any non-alphanumeric literal of any alternative are dropped before matching. Every other
+     * character must fill a token of the right class or belong to a run of alphanumeric literals, all tokens
+     * must be filled and nothing may be left over.
      *
-     * 1. the value has the complete shape of an alternative, every literal in its place;
-     * 2. the value is letters and digits only and they fill the tokens, no literal among them: what a
-     *    raw value looks like, so a raw value is read back as it was stored;
-     * 3. each run of alphanumeric literals was typed where the value has the whole run;
-     * 4. no alphanumeric literal was typed;
-     * 5. each alphanumeric literal was typed where the value has that character.
+     * A run of alphanumeric literals may be typed, with nothing in between, or left out, whole. With every run
+     * typed, or none in the mask, the punctuation is free, unless it says that the value is one of an alternative
+     * with characters missing (`(5) 95523-4555` in `(99) 9999-9999|(99) 99999-9999`). With a run left out, digits
+     * that are missing elsewhere may have been made up for by the literals (`95/26` in `9999/26` has as many
+     * characters as there are to fill), so:
      *
-     * The last two are guesses about characters that look like a literal, so the punctuation and the
-     * spaces of the value must agree with them ({@see self::punctuation_fits()}). `+55 (11) 99123-45` has
-     * the eleven digits of `+55 (99) 99999-9999`, but not as an area code 55: it is two digits short.
-     * So is the third one from a run on that the value has in part (`+51 912 345 678`).
+     * - the punctuation and the spaces have to be where the alternative has them ({@see self::punctuation_fits()});
+     * - no character taken for a token may be read as a literal instead, in any alternative, with other
+     *   characters missing ({@see self::reads_otherwise()}). Such a value is refused, never guessed.
      *
-     * Where the mask has no punctuation there is none to disagree, so a value that is the beginning of a
-     * longer one, literals included, is never read as typed without them ({@see self::is_unfinished()}):
-     * `55119912345` is two digits short of `5599999999999`, and `202` is the beginning of `2026/999`. Only a field
-     * that stores the typed characters takes them, because there they may be stored values. A value that has some of
-     * the literals and stops inside the next run of them (`REG202` in `REG-2026-999`) fits nowhere.
+     * Letters and digits only are first read as the token characters alone, which is what a raw value looks
+     * like. Only a field that stores those takes them without the second check: there they may be a stored value.
      *
      * A value longer, in bytes, than {@see self::INPUT_BYTES_PER_MASK_CHARACTER} times the
      * longest alternative fits nothing, before it is split: whitespace and literals are dropped
@@ -211,15 +197,8 @@ final class mask {
             return null;
         }
 
-        $droppable = [];
-        foreach ($alternatives as $alternative) {
-            foreach (self::chars($alternative) as $char) {
-                if (!self::is_token($char) && !self::is_alphanumeric($char)) {
-                    $droppable[$char] = true;
-                }
-            }
-        }
-
+        $masks = array_map([self::class, 'units'], $alternatives);
+        $droppable = array_merge(...array_column(array_merge(...$masks), 'punctuation'));
         $typed = self::chars($value);
         $chars = [];
         $gaps = [[]];
@@ -227,31 +206,36 @@ final class mask {
             if (self::is_alphanumeric($char)) {
                 $chars[] = $char;
                 $gaps[] = [];
-            } else if (isset($droppable[$char]) || self::is_blank($char)) {
+            } else if (in_array($char, $droppable, true) || self::is_blank($char)) {
                 $gaps[count($chars)][] = $char;
             } else {
                 return null;
             }
         }
 
-        foreach ($alternatives as $alternative) {
+        foreach ($alternatives as $index => $alternative) {
             if (self::has_shape($typed, $alternative)) {
-                return self::apply_one($chars, $alternative, self::LITERALS_BY_CHARACTER);
+                return self::fitted(self::fill($chars, $gaps, $masks[$index], true));
             }
         }
 
-        $readings = [self::LITERALS_BY_RUN, self::LITERALS_LEFT_OUT, self::LITERALS_BY_CHARACTER];
-        if (count($chars) === count($typed)) {
-            array_unshift($readings, self::LITERALS_LEFT_OUT);
-            $gaps = $rawstorage ? [] : $gaps;
-        }
-        foreach ($readings as $reading) {
-            $result = self::first_fit($chars, $alternatives, $reading, $gaps);
+        $bare = count($chars) === count($typed);
+        if ($bare) {
+            $result = self::first_fit($chars, $gaps, $masks, false, !$rawstorage);
             if ($result !== null) {
                 return $result;
             }
         }
-        return null;
+
+        $literals = in_array(false, array_column(array_merge(...$masks), 'token'), true);
+        foreach ($masks as $units) {
+            $filled = self::fill($chars, $gaps, $units, true);
+            if ($filled !== null && !$filled['leftout'] && ($filled['typed'] || !$literals)) {
+                $lacking = !$filled['agrees'] && self::is_read_by_another($chars, $gaps, $masks, null, false);
+                return $lacking ? null : self::fitted($filled);
+            }
+        }
+        return self::first_fit($chars, $gaps, $masks, true, true) ?? self::first_fit($chars, $gaps, $masks, false, true);
     }
 
     /**
@@ -268,7 +252,9 @@ final class mask {
      */
     public static function apply_stored(string $stored, array $alternatives): ?array {
         if (preg_match('/^[0-9A-Za-z]+\z/', $stored) && strlen($stored) <= self::max_token_count($alternatives)) {
-            $result = self::first_fit(self::chars($stored), $alternatives, self::LITERALS_LEFT_OUT);
+            $chars = self::chars($stored);
+            $gaps = array_fill(0, count($chars) + 1, []);
+            $result = self::first_fit($chars, $gaps, array_map([self::class, 'units'], $alternatives), false, false);
             if ($result !== null) {
                 return $result;
             }
@@ -277,22 +263,57 @@ final class mask {
     }
 
     /**
-     * Fit pre-filtered input characters into the first alternative that takes them in one reading
+     * Fit a value into the first alternative that takes it, with some or all of the alphanumeric literals left out
      *
      * @param array $chars the input's ASCII letters and digits, in order
-     * @param array $alternatives list of alternative masks
-     * @param int $reading one of the LITERALS_* constants
-     * @param array $gaps see {@see self::apply_one()}
+     * @param array $gaps the other characters typed before each of them and after the last, a list per position
+     * @param array $masks the alternatives, each as {@see self::units()} returns it
+     * @param bool $literalstyped see {@see self::fill()}
+     * @param bool $certain whether to refuse a value that can be read in another way
      * @return array|null see {@see self::apply()}
      */
-    private static function first_fit(array $chars, array $alternatives, int $reading, array $gaps = []): ?array {
-        foreach ($alternatives as $alternative) {
-            $result = self::apply_one($chars, $alternative, $reading, $gaps);
-            if ($result !== null) {
-                return $result;
+    private static function first_fit(array $chars, array $gaps, array $masks, bool $literalstyped, bool $certain): ?array {
+        foreach ($masks as $units) {
+            $filled = self::fill($chars, $gaps, $units, $literalstyped);
+            if ($filled === null || !$filled['agrees']) {
+                continue;
+            }
+            // Without any punctuation, a value that has some of the literals says nothing about where it is missing.
+            $unseparated = $filled['typed'] && array_filter($gaps) === [];
+            if (!$certain || !self::is_read_by_another($chars, $gaps, $masks, $filled['taken'], $unseparated)) {
+                return self::fitted($filled);
             }
         }
         return null;
+    }
+
+    /**
+     * Whether {@see self::reads_otherwise()} says so of any alternative
+     *
+     * @param array $chars the input's ASCII letters and digits, in order
+     * @param array $gaps see {@see self::first_fit()}
+     * @param array $masks the alternatives, each as {@see self::units()} returns it
+     * @param array|null $taken see {@see self::reads_otherwise()}
+     * @param bool $unseparated see {@see self::reads_otherwise()}
+     * @return bool
+     */
+    private static function is_read_by_another(array $chars, array $gaps, array $masks, ?array $taken, bool $unseparated): bool {
+        foreach ($masks as $units) {
+            if (self::reads_otherwise($chars, $gaps, $units, $taken, $unseparated)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * What {@see self::apply()} returns of a filled alternative
+     *
+     * @param array $filled see {@see self::fill()}
+     * @return array
+     */
+    private static function fitted(array $filled): array {
+        return ['masked' => $filled['masked'], 'raw' => $filled['raw']];
     }
 
     /**
@@ -319,139 +340,162 @@ final class mask {
     }
 
     /**
-     * Fit pre-filtered input characters into one alternative
+     * An alternative as the units a value is read by: a token, or a run of alphanumeric literals
+     *
+     * @param string $alternative one alternative mask
+     * @return array list of ['text' => the token or the literals, 'token' => bool, 'punctuation' => the other literals
+     *      before it]; the last one has an empty text, and the punctuation at the end
+     */
+    private static function units(string $alternative): array {
+        $units = [];
+        $punctuation = [];
+        foreach (self::chars($alternative) as $char) {
+            $token = self::is_token($char);
+            $last = array_key_last($units);
+            if (!$token && !self::is_alphanumeric($char)) {
+                $punctuation[] = $char;
+            } else if (!$token && $punctuation === [] && $last !== null && !$units[$last]['token']) {
+                $units[$last]['text'] .= $char;
+            } else {
+                $units[] = ['text' => $char, 'token' => $token, 'punctuation' => $punctuation];
+                $punctuation = [];
+            }
+        }
+        $units[] = ['text' => '', 'token' => true, 'punctuation' => $punctuation];
+        return $units;
+    }
+
+    /**
+     * Fill an alternative with the letters and digits of a value, all of them and every token
      *
      * @param array $chars the input's ASCII letters and digits, in order
-     * @param string $alternative one alternative mask
-     * @param int $reading one of the LITERALS_* constants
-     * @param array $gaps the other characters typed before each of them and after the last, a list per
-     *      position; a reading that guesses is checked against them, and nothing is checked when the list is empty
-     * @return array|null see {@see self::apply()}
+     * @param array $gaps see {@see self::first_fit()}
+     * @param array $units see {@see self::units()}
+     * @param bool $literalstyped whether a run of literals the value has in its place is the literals; otherwise
+     *      every one is read as left out
+     * @return array|null null when it does not fill, else 'masked' and 'raw' as {@see self::apply()} returns them,
+     *      'taken' => whether each character fills a token, 'typed' and 'leftout' => whether a run of literals was,
+     *      'agrees' => whether the punctuation of the value is where the alternative has it
      */
-    private static function apply_one(array $chars, string $alternative, int $reading, array $gaps = []): ?array {
-        if ($reading === self::LITERALS_LEFT_OUT && $gaps && self::is_unfinished($chars, $alternative, $gaps)) {
-            return null;
-        }
-
-        $count = count($chars);
-        $guessed = $reading !== self::LITERALS_BY_RUN;
-        // The mask's punctuation since the last character taken, or since a literal read as left out: what
-        // stands before such a literal goes with it.
+    private static function fill(array $chars, array $gaps, array $units, bool $literalstyped): ?array {
+        $filled = ['masked' => '', 'raw' => '', 'taken' => [], 'typed' => false, 'leftout' => false, 'agrees' => true];
         $punctuation = [];
         $blankfits = true;
-        $position = 0;
-        $literalsuntil = 0;
-        $masked = '';
-        $raw = '';
-        $maskchars = self::chars($alternative);
-        foreach ($maskchars as $index => $maskchar) {
-            if (self::is_token($maskchar)) {
-                if ($position >= $count || !self::fits($maskchar, $chars[$position])) {
-                    return null;
-                }
-                if ($guessed && !self::punctuation_fits($gaps[$position] ?? [], $punctuation, $blankfits)) {
-                    return null;
-                }
-                $punctuation = [];
-                $blankfits = false;
-                $char = $maskchar === '*' ? strtoupper($chars[$position]) : $chars[$position];
-                $masked .= $char;
-                $raw .= $char;
-                $position++;
-                continue;
+        foreach ($units as $unit) {
+            $position = count($filled['taken']);
+            $punctuation = array_merge($punctuation, $unit['punctuation']);
+            $filled['masked'] .= implode('', $unit['punctuation']);
+            if ($unit['text'] === '') {
+                break;
             }
-
-            $masked .= $maskchar;
-            if (!self::is_alphanumeric($maskchar)) {
-                $punctuation[] = $maskchar;
+            $text = $unit['text'];
+            if ($unit['token']) {
+                if ($position >= count($chars) || !self::fits($text, $chars[$position])) {
+                    return null;
+                }
+                $text = $text === '*' ? strtoupper($chars[$position]) : $chars[$position];
+                $filled['raw'] .= $text;
+            } else if (
+                !$literalstyped
+                || strcasecmp(implode('', array_slice($chars, $position, strlen($text))), $text) !== 0
+                || !self::together($gaps, $position, strlen($text))
+            ) {
+                // What stands before the literals goes with them.
+                $filled['masked'] .= $text;
+                $filled['leftout'] = true;
+                $punctuation = [];
                 $blankfits = true;
                 continue;
             }
-            $blankfits = true;
-            if ($reading === self::LITERALS_BY_CHARACTER) {
-                if ($position < $count && strcasecmp($chars[$position], $maskchar) === 0) {
-                    if (!self::punctuation_fits($gaps[$position] ?? [], $punctuation, true)) {
-                        return null;
-                    }
-                    $position++;
-                    $blankfits = false;
-                }
-            } else if ($reading === self::LITERALS_BY_RUN && $index >= $literalsuntil) {
-                $run = self::literal_run($maskchars, $index);
-                $literalsuntil = $index + strlen($run);
-                if (strcasecmp(implode('', array_slice($chars, $position, strlen($run))), $run) === 0) {
-                    $position += strlen($run);
-                } else if (strcasecmp($chars[$position] ?? '', $maskchar) === 0) {
-                    if (self::ends_in_run($chars, $position, $run, $gaps, $punctuation)) {
-                        return null;
-                    }
-                    // The run typed in part, or another value that begins as it does: from here on it is a guess.
-                    $guessed = true;
-                }
-            }
+            $filled['masked'] .= $text;
+            $filled['typed'] = $filled['typed'] || !$unit['token'];
+            $filled['agrees'] = $filled['agrees']
+                && self::punctuation_fits($gaps[$position], $punctuation, $blankfits || $punctuation !== []);
+            array_push($filled['taken'], ...array_fill(0, strlen($text), $unit['token']));
             $punctuation = [];
+            $blankfits = false;
         }
-        if ($position !== $count || ($guessed && !self::punctuation_fits($gaps[$count] ?? [], $punctuation, true))) {
+        if (count($filled['taken']) !== count($chars)) {
             return null;
         }
-        return ['masked' => $masked, 'raw' => $raw];
+        $filled['agrees'] = $filled['agrees'] && self::punctuation_fits($gaps[count($chars)], $punctuation, true);
+        return $filled;
     }
 
     /**
-     * Whether a value is the beginning of a longer one, with the literals of the mask in their places
+     * Whether a value can also be read with literals among the characters a reading took for tokens
      *
-     * It is when its letters and digits are the mask's first ones, an alphanumeric literal among them, and
-     * are separated where the mask separates them. What the mask has before the first one may be missing.
+     * Tokens may lack their character here, anywhere, and runs of literals may be left out. What was typed between
+     * two characters has to separate them where the alternative does, and only there. A value that stops inside a run
+     * of literals, with nothing missing before it, has its first ones.
      *
      * @param array $chars the input's ASCII letters and digits, in order
-     * @param string $alternative one alternative mask
-     * @param array $gaps see {@see self::apply_one()}
+     * @param array $gaps see {@see self::first_fit()}
+     * @param array $units see {@see self::units()}
+     * @param array|null $taken whether the reading in question took each character for a token; null when it is enough
+     *      that the value can be read with characters missing
+     * @param bool $unseparated whether characters typed together may stand apart in the alternative
      * @return bool
      */
-    private static function is_unfinished(array $chars, string $alternative, array $gaps): bool {
-        $position = 0;
-        $literals = 0;
-        $punctuation = [];
-        foreach (self::chars($alternative) as $maskchar) {
-            if ($position === count($chars)) {
-                break;
+    private static function reads_otherwise(array $chars, array $gaps, array $units, ?array $taken, bool $unseparated): bool {
+        $count = count($chars);
+        $value = implode('', $chars);
+        $isseparator = fn(string $char): bool => !self::is_blank($char);
+        $separators = array_map(fn(array $gap): array => array_values(array_filter($gap, $isseparator)), $gaps);
+        $room = array_sum(array_map(fn(array $unit): int => strlen($unit['text']), $units));
+
+        // The readings so far, which all go through the units together: the next character; how many of the separators
+        // before it the alternative had; whether it had any, which a blank may stand for; whether a unit was passed
+        // over; and whether a character taken for a token is a literal.
+        $readings = [[0, 0, true, false, $taken === null]];
+        foreach ($units as $unit) {
+            $width = strlen($unit['text']);
+            $room -= $width;
+            $next = [];
+            foreach ($readings as [$position, $matched, $apart, $passed, $found]) {
+                foreach ($unit['punctuation'] as $char) {
+                    $matched += (int) ($char === ($separators[$position][$matched] ?? null));
+                    $apart = true;
+                }
+                $allmatched = $matched === count($separators[$position]);
+                if ($width === 0 && $position === $count && $allmatched && $found) {
+                    return true;
+                }
+                if ($count - $position <= $room) {
+                    $over = [$position, $matched, $apart, true, $found];
+                    $next[implode(' ', array_map('intval', $over))] = $over;
+                }
+                $separated = $gaps[$position] === []
+                    ? !$apart || $position === 0 || $unseparated
+                    : $allmatched && ($apart || count($separators[$position]) === count($gaps[$position]));
+                if ($width === 0 || $position === $count || !$separated) {
+                    continue;
+                }
+                $typed = substr($value, $position, $width);
+                $matches = $unit['token']
+                    ? self::fits($unit['text'], $typed)
+                    : strcasecmp($typed, $passed ? $unit['text'] : substr($unit['text'], 0, strlen($typed))) === 0;
+                if ($matches && self::together($gaps, $position, strlen($typed))) {
+                    $literal = !$unit['token'] && in_array(true, array_slice($taken ?? [], $position, strlen($typed)), true);
+                    $used = [$position + strlen($typed), 0, false, $passed, $found || $literal];
+                    $next[implode(' ', array_map('intval', $used))] = $used;
+                }
             }
-            $token = self::is_token($maskchar);
-            if (!$token && !self::is_alphanumeric($maskchar)) {
-                $punctuation[] = $maskchar;
-                continue;
-            }
-            $matches = $token
-                ? self::fits($maskchar, $chars[$position])
-                : strcasecmp($maskchar, $chars[$position]) === 0;
-            $separated = $position === 0 || ($punctuation === []) === ($gaps[$position] === []);
-            if (!$matches || !$separated || !self::punctuation_fits($gaps[$position], $punctuation, true)) {
-                return false;
-            }
-            $literals += $token ? 0 : 1;
-            $punctuation = [];
-            $position++;
+            $readings = $next;
         }
-        return $literals > 0;
+        return false;
     }
 
     /**
-     * Whether a value stops inside a run of alphanumeric literals: from a position on it is the first ones
+     * Whether the letters and digits of a value have nothing between them from one position on
      *
-     * They have to be together, and not separated from what is before them where the mask has nothing.
-     *
-     * @param array $chars the input's ASCII letters and digits, in order
-     * @param int $position position in them where the run would begin
-     * @param string $run the literals
-     * @param array $gaps see {@see self::apply_one()}
-     * @param array $punctuation the mask's non-alphanumeric literals right before the run
+     * @param array $gaps see {@see self::first_fit()}
+     * @param int $position the first position
+     * @param int $width how many letters and digits
      * @return bool
      */
-    private static function ends_in_run(array $chars, int $position, string $run, array $gaps, array $punctuation): bool {
-        $rest = implode('', array_slice($chars, $position));
-        $between = array_slice($gaps, $position + 1, strlen($rest) - 1);
-        return strncasecmp($run, $rest, strlen($rest)) === 0 && array_merge(...$between) === []
-            && self::punctuation_fits($gaps[$position] ?? [], $punctuation, $position === 0 || $punctuation !== []);
+    private static function together(array $gaps, int $position, int $width): bool {
+        return array_filter(array_slice($gaps, $position + 1, $width - 1)) === [];
     }
 
     /**
@@ -477,22 +521,6 @@ final class mask {
             $punctuation = array_slice($punctuation, $found + 1);
         }
         return true;
-    }
-
-    /**
-     * The consecutive alphanumeric literals of a mask from one position on
-     *
-     * @param array $maskchars the characters of an alternative mask
-     * @param int $index position of the first one
-     * @return string
-     */
-    private static function literal_run(array $maskchars, int $index): string {
-        $run = '';
-        while (isset($maskchars[$index]) && !self::is_token($maskchars[$index]) && self::is_alphanumeric($maskchars[$index])) {
-            $run .= $maskchars[$index];
-            $index++;
-        }
-        return $run;
     }
 
     /**
