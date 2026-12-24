@@ -20,7 +20,7 @@
  * The listener sits on the document, so inputs a modal dynamic form renders later are covered too.
  * This is a typing aid only: it drops what does not fit, while the server-side
  * customfield_pattern\local\mask::apply() is strict and decides what is stored. Keep the token
- * classes of the two in step, and the readings of a pasted value (fitPasted()).
+ * classes of the two in step, and the readings of a value that arrives whole (fitComplete()).
  *
  * @module     customfield_pattern/mask
  * @copyright  2026 Anderson Blaine
@@ -139,37 +139,86 @@ const formatTyped = (chars, masks) => masks.slice()
     .output;
 
 /**
+ * The other characters typed before each letter or digit of a value, and after the last one.
+ *
+ * @param {string} value The value.
+ * @returns {string[][]} One list per position.
+ */
+const gapsOf = (value) => Array.from(value).reduce((gaps, char) => {
+    if (isTyped(char)) {
+        gaps.push([]);
+    } else {
+        gaps[gaps.length - 1].push(char);
+    }
+    return gaps;
+}, [[]]);
+
+/**
+ * Whether what was typed between two letters or digits is what the mask has there, or part of it.
+ *
+ * @param {string[]} typed The characters typed there, neither letters nor digits.
+ * @param {string[]} punctuation The mask's literals there that are neither, in order.
+ * @param {boolean} blankFits Whether a blank may stand there.
+ * @returns {boolean}
+ */
+const punctuationFits = (typed, punctuation, blankFits) => {
+    let from = 0;
+    return typed.every((char) => {
+        if (/^\s$/.test(char)) {
+            return blankFits;
+        }
+        from = punctuation.indexOf(char, from) + 1;
+        return from > 0;
+    });
+};
+
+/**
  * Fit a complete value into one alternative, strictly.
  *
  * @param {string[]} chars The letters and digits of the value, in order.
  * @param {string} mask One alternative mask.
- * @param {boolean} literalsTyped Whether a run of alphanumeric literals the value has in its place is a literal.
+ * @param {string[][]|null} gaps Null to take a run of alphanumeric literals the value has in its place for the
+ *     literals; what {@see gapsOf} returns to read them as left out, if the punctuation of the value agrees.
  * @returns {string|null} The masked value, null when the value does not fill the mask exactly.
  */
-const fitWhole = (chars, mask, literalsTyped) => {
+const fitWhole = (chars, mask, gaps) => {
     let output = '';
     let position = 0;
+    let punctuation = [];
+    let blankFits = true;
     // Tokens one by one, literals by runs of letters and digits.
-    for (const part of mask.match(/[9A*]|[0-8B-Za-z]+|[^0-9A-Za-z*]/g)) {
+    for (const part of mask.match(/[9A*]|[0-8B-Za-z]+|[^0-9A-Za-z*]/gu)) {
         if (isToken(part)) {
-            if (position >= chars.length || !fits(part, chars[position])) {
+            if (position >= chars.length || !fits(part, chars[position]) ||
+                    (gaps && !punctuationFits(gaps[position], punctuation, blankFits))) {
                 return null;
             }
             output += part === '*' ? chars[position].toUpperCase() : chars[position];
             position++;
-        } else {
-            output += part;
-            const typed = chars.slice(position, position + part.length).join('');
-            if (literalsTyped && typed.toUpperCase() === part.toUpperCase()) {
-                position += part.length;
-            }
+            punctuation = [];
+            blankFits = false;
+            continue;
+        }
+        output += part;
+        blankFits = true;
+        if (!isTyped(part[0])) {
+            punctuation.push(part);
+            continue;
+        }
+        punctuation = [];
+        const typed = chars.slice(position, position + part.length).join('');
+        if (!gaps && typed.toUpperCase() === part.toUpperCase()) {
+            position += part.length;
         }
     }
-    return position === chars.length ? output : null;
+    if (position !== chars.length || (gaps && !punctuationFits(gaps[position], punctuation, true))) {
+        return null;
+    }
+    return output;
 };
 
 /**
- * Fit a pasted value, which arrives whole, into the alternative the server would choose.
+ * Fit a value that arrived whole into the alternative the server would choose.
  *
  * The lenient formatting takes a leading 5 for the literal of +55 (99) 99999-9999, which is right
  * while the user types the prefix and loses a digit of a pasted 51991234567.
@@ -179,21 +228,22 @@ const fitWhole = (chars, mask, literalsTyped) => {
  * @param {string[]} masks The alternatives, in the order they are configured.
  * @returns {string|null} The masked value, null when no alternative is filled exactly.
  */
-const fitPasted = (value, chars, masks) => {
-    const complete = masks.map((mask) => fitWhole(chars, mask, true))
+const fitComplete = (value, chars, masks) => {
+    const complete = masks.map((mask) => fitWhole(chars, mask, null))
         .find((fitted) => fitted !== null && fitted.toUpperCase() === value.toUpperCase());
     if (complete !== undefined) {
         return complete;
     }
 
-    const readings = [true, false];
+    const gaps = gapsOf(value);
+    const readings = [null, gaps];
     if (chars.length === value.length) {
         // Letters and digits only: they are the characters of the tokens when they fill them.
-        readings.unshift(false);
+        readings.unshift(gaps);
     }
-    for (const literalsTyped of readings) {
+    for (const reading of readings) {
         for (const mask of masks) {
-            const fitted = fitWhole(chars, mask, literalsTyped);
+            const fitted = fitWhole(chars, mask, reading);
             if (fitted !== null) {
                 return fitted;
             }
@@ -229,9 +279,9 @@ const caretAfter = (value, count) => {
  * Reformat one input after the user typed, deleted or pasted into it.
  *
  * @param {HTMLInputElement} input The input.
- * @param {boolean} pasted Whether the value arrived whole instead of being typed.
+ * @param {boolean} whole Whether the value arrived whole instead of being typed.
  */
-const applyMask = (input, pasted) => {
+const applyMask = (input, whole) => {
     const masks = input.dataset.customfieldPatternMask
         .split(SEPARATOR)
         .map((mask) => mask.trim())
@@ -245,7 +295,7 @@ const applyMask = (input, pasted) => {
     const typedBeforeCaret = Array.from(oldValue.slice(0, caret)).filter(isTyped).length;
 
     const chars = Array.from(oldValue).filter(isTyped);
-    const fitted = pasted ? fitPasted(oldValue.trim(), chars, masks) : null;
+    const fitted = whole ? fitComplete(oldValue.trim(), chars, masks) : null;
     const newValue = fitted === null ? formatTyped(chars, masks) : fitted;
     if (newValue === oldValue) {
         return;
@@ -259,6 +309,17 @@ const applyMask = (input, pasted) => {
 };
 
 /**
+ * Whether an input event is one step of typing: a key, a composition, a deletion, an undo.
+ *
+ * Anything else puts a whole value in the input: a paste, a drop, a replacement, and the browser's or a
+ * password manager's autofill, whose event often names no type at all.
+ *
+ * @param {InputEvent} event The event.
+ * @returns {boolean}
+ */
+const isTyping = (event) => /^(insert(Text|CompositionText|FromComposition)$|delete|history)/.test(event.inputType || '');
+
+/**
  * Handle an input event anywhere in the document.
  *
  * @param {InputEvent} event The event.
@@ -268,7 +329,7 @@ const handleInput = (event) => {
     if (!(input instanceof HTMLInputElement) || !input.matches(SELECTOR) || event.isComposing) {
         return;
     }
-    applyMask(input, event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop');
+    applyMask(input, !isTyping(event));
 };
 
 /**

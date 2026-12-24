@@ -111,12 +111,14 @@ upgrades, privacy, versioning").
 
 - The server is the authority: `local\mask::apply()` is strict (an unexpected character or a
   missing token rejects the value) while `amd/src/mask.js` drops what does not fit. Keep the
-  token classes of the two in step, and the readings below in `fitPasted()`; only
+  token classes of the two in step, and the readings below in `fitComplete()`; only
   `tests/behat/pattern_field.feature` tests the JS.
 - An alphanumeric literal (`+55`) cannot be told from typed data by looking at one character, so
   `mask::apply()` tries whole readings in order, each over every alternative before the next
   (alternative by alternative, a short one that misreads the value wins over the long one that fits).
-  What is known to be stored goes through `apply_stored()`, tokens first.
+  What is known to be stored goes through `apply_stored()`, tokens first. A reading that calls a character
+  equal to a literal part of the value is a guess, and `punctuation_fits()` checks it against the punctuation
+  typed: without that, a number one or two digits short is stored as another one.
 - `api` is a published contract: its configuration keys and signatures change only with
   `api::CONFIG_VERSION` (raised when a key changes meaning, never for a new optional key), and the
   controllers take every rule from it (`local\pattern` only for its constants), so a rule has one
@@ -136,8 +138,10 @@ upgrades, privacy, versioning").
 - A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
   `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
   earlier settings) under a lock per field; it writes only over the value it read. Values the new
-  settings reject stay, and display falls back to the stored string. profilefield_pattern has the
-  same task: a fix to one goes to the other.
+  settings reject stay, and so do those out of which the new mask reads other characters than the
+  previous one (`previous` in the custom data): an old literal must not become part of a value.
+  Display falls back to the stored string. profilefield_pattern has the same task: a fix to one goes
+  to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
   write a value the pattern rejects, with a developer `debugging()`, as profilefield_pattern does.
   Restore bypasses it. The README's table is the contract.
