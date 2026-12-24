@@ -281,6 +281,75 @@ final class renormalise_values_test extends \advanced_testcase {
     }
 
     /**
+     * A raw value under a mask without punctuation, and the values other settings make of it
+     *
+     * @return array
+     */
+    public static function raw_without_punctuation_provider(): array {
+        return [
+            'stored masked from now on' => ['5599999999999', ['storeformat' => 'masked'], '5555119912345'],
+            'a mask two digits shorter' => ['5599999999999', ['mask' => '55999999999'], '55119912345'],
+            'an alternative that takes the first digits for its literals' => [
+                '99.999999999', ['storeformat' => 'masked', 'mask' => '5599999999999|55 999 999 999'], '55119912345',
+            ],
+            'control: an alternative with other literals' => [
+                '99.999999999', ['storeformat' => 'masked', 'mask' => '0099999999999|55 999 999 999'], '0055119912345',
+            ],
+        ];
+    }
+
+    /**
+     * The first digits of a raw value stay its own, also where the mask has no punctuation to tell them by
+     *
+     * @param string $before the mask the value was stored under
+     * @param array $settings the settings that change
+     * @param string $expected the value after the task
+     * @return void
+     */
+    #[DataProvider('raw_without_punctuation_provider')]
+    public function test_a_raw_value_without_punctuation(string $before, array $settings, string $expected): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => $before, 'storeformat' => 'raw']);
+        $course = $this->store($field, '55119912345');
+
+        $this->configure($field, $settings);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame($expected, $this->stored($field, $course)->charvalue);
+    }
+
+    /**
+     * A value the task left is not taken for another one when the course is saved again
+     *
+     * @return void
+     */
+    public function test_a_value_left_as_stored_is_not_misread_by_the_next_save(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '099999999']);
+        $course = $this->store($field, '011112222');
+        $this->configure($field, ['mask' => '0999999999']);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame('011112222', $this->stored($field, $course)->charvalue);
+
+        // The form sends back the value it was given.
+        $instance = (object) ['id' => $course];
+        \core_course\customfield\course_handler::create()->instance_form_before_set_data($instance);
+        $this->assertSame('011112222', $instance->customfield_cnpj);
+        $handler = \core_course\customfield\course_handler::create();
+        $this->assertArrayHasKey('customfield_cnpj', $handler->instance_form_validation((array) $instance, []));
+        $handler->instance_form_save($instance);
+        $this->assertSame('011112222', $this->stored($field, $course)->charvalue);
+
+        // Control: the number typed whole, with its new digit.
+        $instance->customfield_cnpj = '0911112222';
+        $handler = \core_course\customfield\course_handler::create();
+        $this->assertSame([], $handler->instance_form_validation((array) $instance, []));
+        $handler->instance_form_save($instance);
+        $this->assertSame('0911112222', $this->stored($field, $course)->charvalue);
+    }
+
+    /**
      * A raw value that looks like another alternative with its literals is not reduced to that one's characters
      *
      * @return void

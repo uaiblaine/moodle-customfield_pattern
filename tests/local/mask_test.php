@@ -68,6 +68,29 @@ final class mask_test extends \basic_testcase {
                 [' 55 99123 4567 ', $ddi, '+55 (55) 99123-4567', '55991234567'],
             'literal in the middle left out, a space in its place' => ['1 11', ['9199'], '1111', '111'],
             'part of the literals typed, with punctuation' => ['+5 (11) 99123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
+            // The same without punctuation, or before the first of it: the value is the beginning of a longer one.
+            'prefix typed, two digits short, no punctuation' => ['55119912345', ['5599999999999'], null, null],
+            'the same, a literal of four digits' => ['080012', ['0800999999'], null, null],
+            'the same, letters' => ['CT12345', ['CT*******'], null, null],
+            'the same, one digit' => ['011112222', ['0999999999'], null, null],
+            'the same, a plus sign only' => ['55119912345', ['+5599999999999'], null, null],
+            'the same, a literal in the middle' => ['111', ['9199'], null, null],
+            'one digit short, the punctuation still to come' => ['0123456', ['0999999-9'], null, null],
+            'two digits short, groups as long as the prefix' => ['55-11-22', ['55-99-99-99'], null, null],
+            'the same with spaces' => ['55 11 22', ['55-99-99-99'], null, null],
+            'no punctuation, typed whole' => ['5555119912345', ['5599999999999'], '5555119912345', '55119912345'],
+            'no punctuation, without the prefix' => ['51991234567', ['5599999999999'], '5551991234567', '51991234567'],
+            'the prefix missing, groups as long as it' => ['11-22-33', ['55-99-99-99'], '55-11-22-33', '112233'],
+            'not separated as the prefix is' => ['55 991234567', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'a literal after the last token left out' => ['123', ['999CT', '99-9'], '123CT', '123'],
+            // Numbers of other countries, whose code begins as the literal.
+            'another country code' => ['+51 912 345 678', $ddi, null, null],
+            'another country code, other groups' => ['+56 9 1234 5678', $ddi, null, null],
+            'another country code, two alternatives' => ['+51 912 345 678', $ddis, null, null],
+            'part of the literals typed, one digit short' => ['+5 (11) 99123-456', $ddi, null, null],
+            'part of the literals typed, two alternatives' =>
+                ['+5 (11) 3333-4444', $ddis, '+55 (11) 3333-4444', '1133334444'],
+            'without the prefix, loosely punctuated' => ['(11) 9 9123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
             'the long alternative, not a misread short one' => ['51991234567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the same, typed without the prefix' => ['(51) 99123-4567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the short alternative' => ['5132345678', $ddis, '+55 (51) 3234-5678', '5132345678'],
@@ -113,6 +136,47 @@ final class mask_test extends \basic_testcase {
     public function test_apply(string $value, array $masks, ?string $masked, ?string $raw): void {
         $expected = $masked === null ? null : ['masked' => $masked, 'raw' => $raw];
         $this->assertSame($expected, mask::apply($value, $masks));
+    }
+
+    /**
+     * What is typed of a value before it is complete is never taken for another value
+     *
+     * @return void
+     */
+    public function test_the_beginning_of_a_value_is_not_another_value(): void {
+        $values = [
+            '+55 (99) 99999-9999' => '+55 (55) 55123-4567',
+            '5599999999999' => '5555551234567',
+            '+5599999999999' => '+5555551234567',
+            '55-99-99-99' => '55-55-12-34',
+            '55 99 9999' => '55 55 1234',
+            '0(99) 9999-9999' => '0(00) 0123-4567',
+            '0999999-9' => '0000123-4',
+            '0800 999 999' => '0800 080 012',
+            'CT*******' => 'CTCTC1234',
+            '9199-19' => '1111-11',
+        ];
+        foreach ($values as $mask => $value) {
+            $this->assertSame($value, mask::apply($value, [$mask])['masked']);
+            for ($length = strlen($value) - 1; $length > 0; $length--) {
+                $begun = substr($value, 0, $length);
+                $this->assertNull(mask::apply($begun, [$mask]), "{$begun} in {$mask}");
+            }
+        }
+    }
+
+    /**
+     * Letters and digits only are read as the typed characters where the field stores those
+     *
+     * @return void
+     */
+    public function test_apply_for_raw_storage(): void {
+        $mask = ['5599999999999'];
+        $fitted = ['masked' => '5555119912345', 'raw' => '55119912345'];
+        $this->assertSame($fitted, mask::apply('55119912345', $mask, true));
+        $this->assertNull(mask::apply('55119912345', $mask));
+        // No raw value has punctuation.
+        $this->assertNull(mask::apply('55-11-22', ['55-99-99-99'], true));
     }
 
     /**

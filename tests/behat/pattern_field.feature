@@ -12,6 +12,7 @@ Feature: Typing into a Pattern custom field
       | name  | category  | type    | shortname | configdata                                                                                                   |
       | Plate | Documents | pattern | plate     | {"preset":"custom","mask":"AAA-9999\|AAA9A99","storeformat":"masked","maxlength":"100","displaysize":"20"}   |
       | Phone | Documents | pattern | phone     | {"preset":"custom","mask":"+55 (99) 99999-9999","storeformat":"masked","maxlength":"100","displaysize":"20"} |
+      | Toll  | Documents | pattern | toll      | {"preset":"custom","mask":"0800999999","storeformat":"masked","maxlength":"100","displaysize":"20"}          |
     And the following "courses" exist:
       | fullname | shortname |
       | Course 1 | C1        |
@@ -44,3 +45,16 @@ Feature: Typing into a Pattern custom field
     And I am on the "C1" "course editing" page
     And I expand all fieldsets
     And the field "Phone" matches value "+55 (51) 99123-4567"
+
+  Scenario: A number whose mask has no punctuation is refused when digits are missing
+    Given I am on the "C1" "course editing" page logged in as "admin"
+    And I expand all fieldsets
+    When I set the field "Toll" to "080012"
+    And I press "Save and display"
+    Then I should see "The value does not match the expected format: 0800999999."
+    And the field "Toll" matches value "080012"
+    And I set the field "Toll" to "0800123456"
+    And I press "Save and display"
+    And I am on the "C1" "course editing" page
+    And I expand all fieldsets
+    And the field "Toll" matches value "0800123456"

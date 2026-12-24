@@ -15,7 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as the characters of the mask's tokens first, values that arrive whole (pasted, uploaded, sent by
   a web service) may leave such literals out (`(51) 99123-4567`), and a value with the complete shape of an
   alternative always takes that one. The punctuation of a value read without its literals has to agree with the
-  mask, so `+55 (11) 99123-45`, two digits short, is refused as before. A number that was
+  mask, so `+55 (11) 99123-45`, two digits short, is refused as before, and so are `+51 912 345 678` and, under a mask
+  without punctuation (`5599999999999`), `55119912345`. A field that stores the typed characters only takes that last one,
+  which may be a value it stored: give its mask punctuation. A number that was
   already stored wrong cannot be told apart and has to be corrected by hand.
 - **The typing formatter no longer deletes what another alternative takes.** With alternatives that differ in letters and
   digits (`AAA-9999|AAA9A99`) it chose one by the number of characters alone and deleted what did not fit, so
