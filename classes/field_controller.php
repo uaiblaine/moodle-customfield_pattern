@@ -171,16 +171,6 @@ class field_controller extends \core_customfield\field_controller {
     }
 
     /**
-     * Delete the field, its values and the earlier settings {@see renormalise_values} remembers for it
-     *
-     * @return bool
-     */
-    public function delete(): bool {
-        unset_config(renormalise_values::EARLIER_SETTINGS . $this->get('id'), 'customfield_pattern');
-        return parent::delete();
-    }
-
-    /**
      * The settings of a configuration that the stored values depend on, in a comparable form
      *
      * @param array $config

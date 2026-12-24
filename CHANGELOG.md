@@ -34,14 +34,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
-  A value is rewritten when only its punctuation changes, or when the earlier settings that would store it exactly as it is
-  all lead to the same new value. They are remembered while such a value is left, so correcting a wrong setting (a regular
-  expression that rejected every value) rewrites what the wrong one left. Letters and digits of the mask are put in or taken
-  out, never replaced: `2026/0123` stays as it is when `2026/9999` becomes `2027/9999`. A value that the
-  current mask shows unchanged, with all its letters and digits for typed characters, belongs to the current settings
-  (`2026/0123` after `2026/9999` became `9999/9999`). Text typed while the format was "None" is read as if it were
-  typed under the new mask. One the new settings reject, or that can be read in two ways, stays as it
-  is, as does every value they accept when the format is changed to "None", and a value saved while the task runs is kept.
+  A value is rewritten only when nothing people see in it changes but what stands between its letters and digits: a year, a
+  prefix or any other letter or digit of a mask is never put into, taken out of or replaced in a stored value. A value that the
+  new mask reads otherwise or rejects keeps its old shape, and a unique field can then accept the same number written in
+  the new one: for a new year, add the new mask beside the old one (`2027/9999|2026/9999`). Changing the settings back brings the
+  rewritten values back. Text typed while the format was "None" gets the punctuation of the new mask; every value stays when the
+  format is changed to "None", and a value saved while the task runs is kept.
 - **Saving a form does not rewrite a value nobody touched**, which the current mask could read as another one when it was
   stored under an earlier mask.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the
@@ -70,7 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and what a data request exports) and "Translations".
 - **A public API, `\customfield_pattern\api`, for consumers that keep values outside
   `customfield_data`**: configuration checks (`config_errors()`), `validate()`, `normalise()`,
-  `format()`, `presets()`, `masks()`, `input_attributes()`, `element_type()` (the formslib
+  `format()`, `rewrite()` (a stored value after a change of settings), `presets()`, `masks()`, `input_attributes()`, `element_type()` (the formslib
   element a value is typed into, the masked one registered when a mask applies) and `js_init()`,
   each a function of a documented configuration array, versioned by `api::CONFIG_VERSION`. The
   field controller's configuration validation, its value API and the data controller's input go
