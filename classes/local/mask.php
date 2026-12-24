@@ -24,9 +24,14 @@ namespace customfield_pattern\local;
  * `|` separates alternative masks; the first alternative the input fits wins. There is no
  * escape, so `9`, `A`, `*` and `|` cannot be literals.
  *
+ * A literal that is itself a letter or a digit (the 55 of `+55 (99) 99999-9999`) may be typed or
+ * left out, and typed characters look the same either way, so the readings are tried in an order
+ * ({@see self::apply()}), each over every alternative before the next one is tried: an alternative
+ * that fits only by a looser reading must not win over one that fits as typed.
+ *
  * The client-side twin is amd/src/mask.js: it applies the same tokens while the user types,
- * but leniently (it drops what does not fit), while {@see self::apply()} is strict and is
- * what the server stores and validates.
+ * but leniently (it drops what does not fit), and the same readings to a pasted value, while
+ * {@see self::apply()} is strict and is what the server stores and validates.
  *
  * @package    customfield_pattern
  * @copyright  2026 Anderson Blaine
@@ -42,6 +47,13 @@ final class mask {
      *          a bound on the per-character array a value is split into.
      */
     public const INPUT_BYTES_PER_MASK_CHARACTER = 4;
+
+    /** @var int Reading: no letter or digit of the input is a literal, every one fills a token. */
+    private const LITERALS_LEFT_OUT = 0;
+    /** @var int Reading: a run of alphanumeric literals was typed when the input has the whole run there. */
+    private const LITERALS_BY_RUN = 1;
+    /** @var int Reading: an alphanumeric literal was typed when the input has that character there. */
+    private const LITERALS_BY_CHARACTER = 2;
 
     /**
      * Split a mask setting into its alternatives
@@ -160,9 +172,16 @@ final class mask {
      * Fit a typed value into the first alternative it matches
      *
      * The input may be typed with or without the literals. Whitespace and any non-alphanumeric
-     * literal of any alternative are dropped before matching; an alphanumeric literal is
-     * consumed only where the mask has it. Every other character must fill a token of the
-     * right class, all tokens must be filled and nothing may be left over.
+     * literal of any alternative are dropped before matching. Every other character must fill a
+     * token of the right class or be an alphanumeric literal typed along, all tokens must be filled
+     * and nothing may be left over. The readings, in order:
+     *
+     * 1. the value has the complete shape of an alternative, every literal in its place;
+     * 2. the value is letters and digits only and they fill the tokens, no literal among them: what a
+     *    raw value looks like, so a raw value is read back as it was stored;
+     * 3. each run of alphanumeric literals was typed where the value has the whole run;
+     * 4. no alphanumeric literal was typed;
+     * 5. each alphanumeric literal was typed where the value has that character.
      *
      * A value longer, in bytes, than {@see self::INPUT_BYTES_PER_MASK_CHARACTER} times the
      * longest alternative fits nothing, before it is split: whitespace and literals are dropped
@@ -188,8 +207,9 @@ final class mask {
             }
         }
 
+        $typed = self::chars($value);
         $chars = [];
-        foreach (self::chars($value) as $char) {
+        foreach ($typed as $char) {
             if (self::is_alphanumeric($char)) {
                 $chars[] = $char;
             } else if (!isset($droppable[$char]) && !preg_match('/^\s$/u', $char)) {
@@ -198,7 +218,17 @@ final class mask {
         }
 
         foreach ($alternatives as $alternative) {
-            $result = self::apply_one($chars, $alternative);
+            if (self::has_shape($typed, $alternative)) {
+                return self::apply_one($chars, $alternative, self::LITERALS_BY_CHARACTER);
+            }
+        }
+
+        $readings = [self::LITERALS_BY_RUN, self::LITERALS_LEFT_OUT, self::LITERALS_BY_CHARACTER];
+        if (count($chars) === count($typed)) {
+            array_unshift($readings, self::LITERALS_LEFT_OUT);
+        }
+        foreach ($readings as $reading) {
+            $result = self::first_fit($chars, $alternatives, $reading);
             if ($result !== null) {
                 return $result;
             }
@@ -207,18 +237,84 @@ final class mask {
     }
 
     /**
+     * Fit a value stored raw (the token characters only) into the first alternative it fills
+     *
+     * A value stored before the current configuration may still carry its literals, so one that is
+     * not the characters of an alternative's tokens is read as typed input ({@see self::apply()}).
+     * The two differ only when a raw value has the complete shape of another alternative, which
+     * takes an alternative with alphanumeric literals and no other.
+     *
+     * @param string $stored the stored value
+     * @param array $alternatives list of alternative masks
+     * @return array|null see {@see self::apply()}
+     */
+    public static function apply_stored(string $stored, array $alternatives): ?array {
+        if (preg_match('/^[0-9A-Za-z]+\z/', $stored) && strlen($stored) <= self::max_token_count($alternatives)) {
+            $result = self::first_fit(self::chars($stored), $alternatives, self::LITERALS_LEFT_OUT);
+            if ($result !== null) {
+                return $result;
+            }
+        }
+        return self::apply($stored, $alternatives);
+    }
+
+    /**
+     * Fit pre-filtered input characters into the first alternative that takes them in one reading
+     *
+     * @param array $chars the input's ASCII letters and digits, in order
+     * @param array $alternatives list of alternative masks
+     * @param int $reading one of the LITERALS_* constants
+     * @return array|null see {@see self::apply()}
+     */
+    private static function first_fit(array $chars, array $alternatives, int $reading): ?array {
+        foreach ($alternatives as $alternative) {
+            $result = self::apply_one($chars, $alternative, $reading);
+            if ($result !== null) {
+                return $result;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a value has the complete shape of an alternative: its length, literals and token classes
+     *
+     * @param array $typed the characters of the value
+     * @param string $alternative one alternative mask
+     * @return bool
+     */
+    private static function has_shape(array $typed, string $alternative): bool {
+        $maskchars = self::chars($alternative);
+        if (count($maskchars) !== count($typed)) {
+            return false;
+        }
+        foreach ($maskchars as $position => $maskchar) {
+            $matches = self::is_token($maskchar)
+                ? self::fits($maskchar, $typed[$position])
+                : strcasecmp($maskchar, $typed[$position]) === 0;
+            if (!$matches) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Fit pre-filtered input characters into one alternative
      *
      * @param array $chars the input's ASCII letters and digits, in order
      * @param string $alternative one alternative mask
+     * @param int $reading one of the LITERALS_* constants
      * @return array|null see {@see self::apply()}
      */
-    private static function apply_one(array $chars, string $alternative): ?array {
+    private static function apply_one(array $chars, string $alternative, int $reading): ?array {
         $count = count($chars);
         $position = 0;
+        $literalsuntil = 0;
         $masked = '';
         $raw = '';
-        foreach (self::chars($alternative) as $maskchar) {
+        $maskchars = self::chars($alternative);
+        foreach ($maskchars as $index => $maskchar) {
             if (self::is_token($maskchar)) {
                 if ($position >= $count || !self::fits($maskchar, $chars[$position])) {
                     return null;
@@ -227,11 +323,22 @@ final class mask {
                 $masked .= $char;
                 $raw .= $char;
                 $position++;
-            } else {
-                $masked .= $maskchar;
+                continue;
+            }
+
+            $masked .= $maskchar;
+            if (!self::is_alphanumeric($maskchar)) {
+                continue;
+            }
+            if ($reading === self::LITERALS_BY_CHARACTER) {
                 if ($position < $count && strcasecmp($chars[$position], $maskchar) === 0) {
-                    // An alphanumeric literal the user typed along with the data.
                     $position++;
+                }
+            } else if ($reading === self::LITERALS_BY_RUN && $index >= $literalsuntil) {
+                $run = self::literal_run($maskchars, $index);
+                $literalsuntil = $index + strlen($run);
+                if (strcasecmp(implode('', array_slice($chars, $position, strlen($run))), $run) === 0) {
+                    $position += strlen($run);
                 }
             }
         }
@@ -239,6 +346,22 @@ final class mask {
             return null;
         }
         return ['masked' => $masked, 'raw' => $raw];
+    }
+
+    /**
+     * The consecutive alphanumeric literals of a mask from one position on
+     *
+     * @param array $maskchars the characters of an alternative mask
+     * @param int $index position of the first one
+     * @return string
+     */
+    private static function literal_run(array $maskchars, int $index): string {
+        $run = '';
+        while (isset($maskchars[$index]) && !self::is_token($maskchars[$index]) && self::is_alphanumeric($maskchars[$index])) {
+            $run .= $maskchars[$index];
+            $index++;
+        }
+        return $run;
     }
 
     /**

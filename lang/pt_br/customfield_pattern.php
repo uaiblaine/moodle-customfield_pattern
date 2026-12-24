@@ -50,7 +50,7 @@ $string['mask_help'] = 'O formato do valor. Na máscara:
 * \\* representa uma letra ou um dígito (letras são convertidas para maiúsculas);
 * qualquer outro caractere é copiado para o valor como está.
 
-Separe máscaras alternativas com |, por exemplo (99) 9999-9999|(99) 99999-9999: é usada a alternativa que corresponde ao número de caracteres digitados.';
+Separe máscaras alternativas com |, por exemplo (99) 9999-9999|(99) 99999-9999: é usada a primeira alternativa que as letras e os dígitos digitados preenchem por completo.';
 $string['maxlength'] = 'Número máximo de caracteres';
 $string['pluginname'] = 'Padrão';
 $string['preset'] = 'Formato';

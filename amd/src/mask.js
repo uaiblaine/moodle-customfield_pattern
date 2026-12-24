@@ -20,7 +20,7 @@
  * The listener sits on the document, so inputs a modal dynamic form renders later are covered too.
  * This is a typing aid only: it drops what does not fit, while the server-side
  * customfield_pattern\local\mask::apply() is strict and decides what is stored. Keep the token
- * classes of the two in step.
+ * classes of the two in step, and the readings of a pasted value (fitPasted()).
  *
  * @module     customfield_pattern/mask
  * @copyright  2026 Anderson Blaine
@@ -75,19 +75,6 @@ const isTyped = (char) => /^[0-9A-Za-z]$/.test(char);
 const tokenCount = (mask) => Array.from(mask).filter(isToken).length;
 
 /**
- * Pick the alternative for the number of characters typed: the shortest one they fit in.
- *
- * @param {string[]} masks The alternatives.
- * @param {number} count Number of letters and digits typed.
- * @returns {string}
- */
-const chooseMask = (masks, count) => {
-    const sorted = masks.slice().sort((a, b) => tokenCount(a) - tokenCount(b));
-    const fitting = sorted.find((mask) => tokenCount(mask) >= count);
-    return fitting === undefined ? sorted[sorted.length - 1] : fitting;
-};
-
-/**
  * Format typed characters into a mask, leniently.
  *
  * Characters that do not fit their token are dropped, literals are written only while more
@@ -95,17 +82,21 @@ const chooseMask = (masks, count) => {
  *
  * @param {string[]} chars The typed letters and digits, in order.
  * @param {string} mask One alternative mask.
- * @returns {string}
+ * @returns {{output: string, prefix: number, kept: number}} The formatted value, how many characters
+ *     were taken before the first one that did not fit, and how many were taken in all.
  */
 const format = (chars, mask) => {
     let output = '';
     let position = 0;
+    let kept = 0;
+    let prefix = -1;
     for (const maskChar of Array.from(mask)) {
         if (position >= chars.length) {
             break;
         }
         if (isToken(maskChar)) {
             while (position < chars.length && !fits(maskChar, chars[position])) {
+                prefix = prefix < 0 ? kept : prefix;
                 position++;
             }
             if (position >= chars.length) {
@@ -113,15 +104,102 @@ const format = (chars, mask) => {
             }
             output += maskChar === '*' ? chars[position].toUpperCase() : chars[position];
             position++;
+            kept++;
         } else {
             output += maskChar;
             if (chars[position].toUpperCase() === maskChar.toUpperCase()) {
                 // An alphanumeric literal typed along with the data.
                 position++;
+                kept++;
             }
         }
     }
-    return output;
+    return {output, prefix: prefix < 0 ? kept : prefix, kept};
+};
+
+/**
+ * Format typed characters into the alternative that loses least of them.
+ *
+ * The alternative that takes the longest run of what was typed from its start wins, then the one
+ * that keeps most characters, then the shortest: AAA-9999|AAA9A99 changes to the second one at the
+ * letter after ABC1, and a mistyped character is dropped without the ones before it.
+ *
+ * @param {string[]} chars The typed letters and digits, in order.
+ * @param {string[]} masks The alternatives.
+ * @returns {string}
+ */
+const formatTyped = (chars, masks) => masks.slice()
+    .sort((a, b) => tokenCount(a) - tokenCount(b))
+    .map((mask) => format(chars, mask))
+    .reduce((best, candidate) => {
+        const better = candidate.prefix > best.prefix ||
+            (candidate.prefix === best.prefix && candidate.kept > best.kept);
+        return better ? candidate : best;
+    })
+    .output;
+
+/**
+ * Fit a complete value into one alternative, strictly.
+ *
+ * @param {string[]} chars The letters and digits of the value, in order.
+ * @param {string} mask One alternative mask.
+ * @param {boolean} literalsTyped Whether a run of alphanumeric literals the value has in its place is a literal.
+ * @returns {string|null} The masked value, null when the value does not fill the mask exactly.
+ */
+const fitWhole = (chars, mask, literalsTyped) => {
+    let output = '';
+    let position = 0;
+    // Tokens one by one, literals by runs of letters and digits.
+    for (const part of mask.match(/[9A*]|[0-8B-Za-z]+|[^0-9A-Za-z*]/g)) {
+        if (isToken(part)) {
+            if (position >= chars.length || !fits(part, chars[position])) {
+                return null;
+            }
+            output += part === '*' ? chars[position].toUpperCase() : chars[position];
+            position++;
+        } else {
+            output += part;
+            const typed = chars.slice(position, position + part.length).join('');
+            if (literalsTyped && typed.toUpperCase() === part.toUpperCase()) {
+                position += part.length;
+            }
+        }
+    }
+    return position === chars.length ? output : null;
+};
+
+/**
+ * Fit a pasted value, which arrives whole, into the alternative the server would choose.
+ *
+ * The lenient formatting takes a leading 5 for the literal of +55 (99) 99999-9999, which is right
+ * while the user types the prefix and loses a digit of a pasted 51991234567.
+ *
+ * @param {string} value The value of the input, trimmed.
+ * @param {string[]} chars Its letters and digits, in order.
+ * @param {string[]} masks The alternatives, in the order they are configured.
+ * @returns {string|null} The masked value, null when no alternative is filled exactly.
+ */
+const fitPasted = (value, chars, masks) => {
+    const complete = masks.map((mask) => fitWhole(chars, mask, true))
+        .find((fitted) => fitted !== null && fitted.toUpperCase() === value.toUpperCase());
+    if (complete !== undefined) {
+        return complete;
+    }
+
+    const readings = [true, false];
+    if (chars.length === value.length) {
+        // Letters and digits only: they are the characters of the tokens when they fill them.
+        readings.unshift(false);
+    }
+    for (const literalsTyped of readings) {
+        for (const mask of masks) {
+            const fitted = fitWhole(chars, mask, literalsTyped);
+            if (fitted !== null) {
+                return fitted;
+            }
+        }
+    }
+    return null;
 };
 
 /**
@@ -151,8 +229,9 @@ const caretAfter = (value, count) => {
  * Reformat one input after the user typed, deleted or pasted into it.
  *
  * @param {HTMLInputElement} input The input.
+ * @param {boolean} pasted Whether the value arrived whole instead of being typed.
  */
-const applyMask = (input) => {
+const applyMask = (input, pasted) => {
     const masks = input.dataset.customfieldPatternMask
         .split(SEPARATOR)
         .map((mask) => mask.trim())
@@ -166,7 +245,8 @@ const applyMask = (input) => {
     const typedBeforeCaret = Array.from(oldValue.slice(0, caret)).filter(isTyped).length;
 
     const chars = Array.from(oldValue).filter(isTyped);
-    const newValue = format(chars, chooseMask(masks, chars.length));
+    const fitted = pasted ? fitPasted(oldValue.trim(), chars, masks) : null;
+    const newValue = fitted === null ? formatTyped(chars, masks) : fitted;
     if (newValue === oldValue) {
         return;
     }
@@ -188,7 +268,7 @@ const handleInput = (event) => {
     if (!(input instanceof HTMLInputElement) || !input.matches(SELECTOR) || event.isComposing) {
         return;
     }
-    applyMask(input);
+    applyMask(input, event.inputType === 'insertFromPaste' || event.inputType === 'insertFromDrop');
 };
 
 /**

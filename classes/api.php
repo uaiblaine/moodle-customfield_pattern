@@ -142,7 +142,9 @@ final class api {
      *
      * Uppercases the characters typed into `*` tokens. A value no mask alternative fits comes
      * back trimmed and otherwise untouched: this function is total, {@see self::validate()} is
-     * what rejects such a value. Normalising a normalised value returns it unchanged.
+     * what rejects such a value. Normalising a normalised value returns it unchanged, unless that value is raw
+     * and has the complete shape of an alternative with letters or digits for its only literals
+     * (`0800999999|99-99999999`); {@see self::format()} reads that one back too.
      *
      * @param array $config the configuration (see the class description)
      * @param string $raw the value as typed

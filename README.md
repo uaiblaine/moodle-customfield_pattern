@@ -67,10 +67,25 @@ Usage
 | `\|` | separates alternative masks |
 | anything else | a literal, inserted into the value |
 
-There is no escape: `9`, `A`, `*` and `|` cannot be literals. With alternatives, the one that
-fits the number of characters typed wins (`(99) 9999-9999|(99) 99999-9999` takes ten or eleven
-digits). Users may type the value with or without the literals and with spaces; anything else
-is rejected.
+There is no escape: `9`, `A`, `*` and `|` cannot be literals. With alternatives, the first
+one that the letters and digits typed fill completely wins (`(99) 9999-9999|(99) 99999-9999` takes
+ten or eleven digits, `AAA-9999|AAA9A99` both kinds of vehicle plate). Users may type the value with
+or without the literals and with spaces; anything else is rejected.
+
+A literal may be a letter or a digit, as in `+55 (99) 99999-9999`. It may be typed or left out like any
+other, also when the value begins with the same digits: `+55 (55) 99123-4567`, `(55) 99123-4567`
+and `55991234567` are one number. A value typed as letters and digits only is read without the
+literals when it fills the mask that way, so avoid alternatives that differ only by such a literal
+(`0(99) 9999-9999|0(99) 99999-9999`): there `01133334444` can mean two numbers, and
+`0(11) 3333-4444` has to be typed whole.
+
+### Where values are and are not checked
+
+| Path | Checked |
+|---|---|
+| The forms of the area that uses the field (course settings, for example) and the upload courses tool | yes, with the error under the field or in the tool's report |
+| Callers that save without validating, such as the `core_course_create_courses` and `core_course_update_courses` web services | not reported: the call succeeds, but the field refuses to store a value the pattern rejects and keeps the one it had; with developer debugging on, the refusal is reported through `debugging()`. Uniqueness is not checked on these paths, as for every core field type |
+| Restoring or copying a course | no: core writes the value from the backup as it is |
 
 ### Regular expression
 
@@ -156,6 +171,11 @@ tables, through core's custom field API:
   `charvalue`, as stored by "Store as". Core removes the values with the field or with the
   instance they belong to (a course, for example).
 
+Changing a field's format, mask, regular expression, maximum length or "Store as" queues an adhoc task
+that rewrites the field's stored values in the new shape on the next cron run, so that uniqueness and
+the My courses grouping keep comparing one shape. A stored value the new settings reject is left as
+it is.
+
 Like core's "Short text" field, its privacy provider is a `null_provider` that also implements
 core's `customfield_provider`: when the component that owns a custom field area exports a user's
 data through `core_customfield\privacy\provider`, each value of this type is exported as it is
@@ -177,9 +197,12 @@ Troubleshooting
 
 - **The mask does not format while typing**: the AMD build is missing or stale; the server
   still normalises and validates the value on save.
-- **A value stored under an earlier mask shows unformatted**: values are stored when saved;
-  changing a field's mask or storage format does not rewrite existing values, and a raw value
-  that does not fit the current mask is shown as stored.
+- **A value stored under an earlier mask shows unformatted**: after a change of settings an adhoc task
+  rewrites every value the new settings accept (run cron, or `admin/cli/adhoc_task.php --execute`);
+  a value they reject is shown as stored and must be corrected the next time its form is saved.
+- **Two courses hold the same unique value in different shapes**: the settings were changed under a
+  version that did not rewrite stored values. Change "Store as", save, change it back and save, then
+  run cron.
 
 
 License
