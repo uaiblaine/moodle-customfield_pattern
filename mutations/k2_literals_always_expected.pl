@@ -1,2 +1,2 @@
-# mask::apply(): a value whose first characters equal the literals is never read as typed without them.
-s~self::LITERALS_BY_RUN, self::LITERALS_LEFT_OUT, self::LITERALS_BY_CHARACTER~self::LITERALS_BY_RUN, self::LITERALS_BY_CHARACTER~s;
+# mask::apply(): a value without any of the literals is never read as typed without them.
+s~self::first_fit\(\$chars, \$gaps, \$masks, true, true\) \?\? self::first_fit\(\$chars, \$gaps, \$masks, false, true\)~self::first_fit(\$chars, \$gaps, \$masks, true, true)~s;

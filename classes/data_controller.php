@@ -96,8 +96,9 @@ class data_controller extends \core_customfield\data_controller {
             $errors[$elementname] = $error;
         }
 
-        // The stored values are normalised, so the uniqueness check must compare normalised values.
-        $data[$elementname] = $field->normalise_value($value);
+        // What is stored is normalised, so the uniqueness check must compare normalised values; a value handed back
+        // as it is stored stays as it is ({@see self::instance_form_save()}).
+        $data[$elementname] = $this->is_stored_value($value) ? (string) $this->get_value() : $field->normalise_value($value);
         return $errors + parent::instance_form_validation($data, $files);
     }
 
@@ -108,8 +109,10 @@ class data_controller extends \core_customfield\data_controller {
      * (core_course_create_courses and core_course_update_courses, for example). A value the pattern
      * rejects is then not written and the stored one stays, because the next person to open the form
      * could not save it. Those callers have no error channel, so the refusal is reported to
-     * developers only, and not at all when the value is the stored one, which may predate the
-     * current settings.
+     * developers only.
+     *
+     * Nothing is written when the value is the stored one, as the form was given it: it may predate the
+     * current settings, whose mask could read it as another value.
      *
      * @param \stdClass $datanew data coming from the form
      * @return void
@@ -119,12 +122,13 @@ class data_controller extends \core_customfield\data_controller {
         if (property_exists($datanew, $elementname)) {
             $field = $this->get_pattern_field();
             $value = (string) $datanew->{$elementname};
+            if ($this->is_stored_value($value)) {
+                return;
+            }
             $error = $field->validate_value($value);
             if ($error !== null) {
-                if (!$this->is_stored_value($value)) {
-                    debugging("Custom field {$field->get('shortname')} of instance {$this->get('instanceid')} kept its stored " .
-                        'value: ' . strip_tags($error), DEBUG_DEVELOPER);
-                }
+                debugging("Custom field {$field->get('shortname')} of instance {$this->get('instanceid')} kept its stored " .
+                    'value: ' . strip_tags($error), DEBUG_DEVELOPER);
                 return;
             }
             // A copy: the handler passes the same object to every field of the instance.

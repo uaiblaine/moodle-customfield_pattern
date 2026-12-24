@@ -223,6 +223,7 @@ final class renormalise_values_test extends \advanced_testcase {
     public static function changed_mask_provider(): array {
         return [
             'one more digit' => ['0(99) 9999-9999', '0(99) 99999-9999', '0(11) 3333-4444', '0(11) 3333-4444'],
+            'an alternative whose literal the value has' => ['99-99', '0999|9999', '01-23', '01-23'],
             'one more digit, no punctuation' => ['099999999', '0999999999', '011112222', '011112222'],
             'other punctuation' => ['0(99) 9999-9999', '0-(99) 9999-9999', '0(11) 3333-4444', '0-(11) 3333-4444'],
             'other punctuation, digits that begin as the literal' => ['0-999', '0-9-99', '0-012', '0-0-12'],
@@ -254,6 +255,98 @@ final class renormalise_values_test extends \advanced_testcase {
         ob_end_clean();
         $this->assertSame($expected, $this->stored($field, $course)->charvalue);
         $this->assertSame($expected, $this->stored($field, $course)->value);
+    }
+
+    /**
+     * Settings changed several times, each list of changes run by cron at once
+     *
+     * @return array
+     */
+    public static function several_changes_provider(): array {
+        $old = '0(99) 9999-9999';
+        $new = '(99) 99999-9999';
+        $left = '0(62) 4502-2464';
+        return [
+            'another setting later' => [$old, [[['mask' => $new]], [['maxlength' => 90]]], $left, $left],
+            'the storage changed and changed back' => [
+                $old, [[['mask' => $new]], [['storeformat' => 'raw'], ['storeformat' => 'masked']]], $left, $left,
+            ],
+            'two masks before one cron run' => [$old, [[['mask' => '(99) 9999-99999'], ['mask' => $new]]], $left, $left],
+            'the format removed in between' => [
+                $old, [[['preset' => 'none']], [['preset' => 'custom', 'mask' => $new]]], $left, $left,
+            ],
+            'the format removed for good' => [$old, [[['preset' => 'none']]], $left, $left],
+            'a value the regular expression rejects' => ['99-99', [[['mask' => '9999', 'regex' => '1.*']]], '23-45', '23-45'],
+            'control: one it accepts' => ['99-99', [[['mask' => '9999', 'regex' => '1.*']]], '13-45', '1345'],
+            'a value the last mask already stores' => ['9999', [[['mask' => '0999'], ['mask' => '9999|999']]], '0123', '0123'],
+            'control: two masks that take the same characters' => [
+                $old, [[['mask' => '0-99-9999-9999']], [['mask' => '99 9999 9999']]], $left, '62 4502 2464',
+            ],
+            'control: the same before one cron run' => [
+                $old, [[['mask' => $new], ['mask' => '99 9999 9999']]], $left, '62 4502 2464',
+            ],
+            'control: back to the first mask' => [$old, [[['mask' => $new]], [['mask' => $old]]], $left, $left],
+        ];
+    }
+
+    /**
+     * A value left as stored is still not misread when the settings change again
+     *
+     * @param string $before the mask the value was stored under
+     * @param array $runs per cron run, the changes made before it
+     * @param string $value the stored value
+     * @param string $expected the value after the last run
+     * @return void
+     */
+    #[DataProvider('several_changes_provider')]
+    public function test_a_value_is_not_misread_after_several_changes(
+        string $before,
+        array $runs,
+        string $value,
+        string $expected
+    ): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => $before]);
+        $course = $this->store($field, $value);
+
+        ob_start();
+        foreach ($runs as $changes) {
+            foreach ($changes as $settings) {
+                $this->configure($field, $settings);
+            }
+            $this->runAdhocTasks(renormalise_values::class);
+        }
+        ob_end_clean();
+        $this->assertSame($expected, $this->stored($field, $course)->charvalue);
+    }
+
+    /**
+     * A course saved with the value it was given keeps it, also when the current mask would read it as another one
+     *
+     * @return void
+     */
+    public function test_an_untouched_value_is_not_rewritten_by_a_save(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '0(99) 9999-9999']);
+        $course = $this->store($field, '0(62) 4502-2464');
+        $this->store($field, '(06) 24502-2464');
+        $this->configure($field, ['mask' => '(99) 99999-9999']);
+        $handler = fn() => \core_course\customfield\course_handler::create();
+        $instance = (object) ['id' => $course];
+        $handler()->instance_form_before_set_data($instance);
+        $this->assertSame('0(62) 4502-2464', $instance->customfield_cnpj);
+
+        // Nor is it compared with the other courses as the value it would be misread as.
+        $this->assertSame([], $handler()->instance_form_validation((array) $instance, []));
+        $handler()->instance_form_save($instance);
+        $this->assertSame('0(62) 4502-2464', $this->stored($field, $course)->charvalue);
+        $this->assertSame(1, (int) $this->stored($field, $course)->timemodified);
+
+        // Control: a value somebody typed is compared and stored as the mask reads it.
+        $instance->customfield_cnpj = '06245022464';
+        $this->assertArrayHasKey('customfield_cnpj', $handler()->instance_form_validation((array) $instance, []));
+        $instance->customfield_cnpj = '62945022464';
+        $this->assertSame([], $handler()->instance_form_validation((array) $instance, []));
+        $handler()->instance_form_save($instance);
+        $this->assertSame('(62) 94502-2464', $this->stored($field, $course)->charvalue);
     }
 
     /**
@@ -289,8 +382,8 @@ final class renormalise_values_test extends \advanced_testcase {
         return [
             'stored masked from now on' => ['5599999999999', ['storeformat' => 'masked'], '5555119912345'],
             'a mask two digits shorter' => ['5599999999999', ['mask' => '55999999999'], '55119912345'],
-            'an alternative that takes the first digits for its literals' => [
-                '99.999999999', ['storeformat' => 'masked', 'mask' => '5599999999999|55 999 999 999'], '55119912345',
+            'an alternative that could take the first digits for its literals' => [
+                '99.999999999', ['storeformat' => 'masked', 'mask' => '5599999999999|55 999 999 999'], '5555119912345',
             ],
             'control: an alternative with other literals' => [
                 '99.999999999', ['storeformat' => 'masked', 'mask' => '0099999999999|55 999 999 999'], '0055119912345',

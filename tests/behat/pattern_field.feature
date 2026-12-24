@@ -58,3 +58,18 @@ Feature: Typing into a Pattern custom field
     And I am on the "C1" "course editing" page
     And I expand all fieldsets
     And the field "Toll" matches value "0800123456"
+
+  Scenario: A pasted number the field would refuse is not turned into another one
+    Given I am on the "C1" "course editing" page logged in as "admin"
+    And I expand all fieldsets
+    When I paste "+57 321 123 4567" into the pattern field "Phone"
+    Then the field "Phone" matches value "+57 321 123 4567"
+    And I press "Save and display"
+    And I should see "The value does not match the expected format: +55 (99) 99999-9999."
+    And the field "Phone" matches value "+57 321 123 4567"
+    And I paste "51991234567" into the pattern field "Phone"
+    And the field "Phone" matches value "+55 (51) 99123-4567"
+    And I press "Save and display"
+    And I am on the "C1" "course editing" page
+    And I expand all fieldsets
+    And the field "Phone" matches value "+55 (51) 99123-4567"

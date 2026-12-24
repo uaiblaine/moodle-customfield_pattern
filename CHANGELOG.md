@@ -14,22 +14,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   upload, or, with a second alternative, was shown and stored as another number. Stored values are now read
   as the characters of the mask's tokens first, values that arrive whole (pasted, uploaded, sent by
   a web service) may leave such literals out (`(51) 99123-4567`), and a value with the complete shape of an
-  alternative always takes that one. The punctuation of a value read without its literals has to agree with the
-  mask, so `+55 (11) 99123-45`, two digits short, is refused as before, and so are `+51 912 345 678` and, under a mask
-  without punctuation (`5599999999999`), `55119912345`, or `202` under `2026/999`. A field that stores the typed characters
-  only takes these last two, which may be values it stored: "Mask syntax" in the README says which masks avoid it. A
-  number that was already stored wrong cannot be told apart and has to be corrected by hand.
+  alternative always takes that one. "Mask syntax" in the README has the rules. A number that was already stored wrong
+  cannot be told apart and has to be corrected by hand.
+- **A value with characters missing is no longer completed with the literals of the mask.** `95/26` under `9999/26` was
+  stored as `9526/26`, and `+34 612 345 678`, a number of another country, as `+55 (34) 61234-5678`. A value that leaves out
+  literals that are letters or digits now has to have its punctuation and spaces where the mask has them, and is refused
+  when it can also be read with those literals typed and other characters missing (`55119912345` under `5599999999999`, `202`
+  under `2026/999`). A field that stores the typed characters only takes these last two, which may be values it stored.
+  Refused as well, and accepted before: a value with part of such literals (`+5 (11) 99123-4567`), one without them and with
+  a space the mask does not have (`(11) 9 9123-4567` under `+55 (99) 99999-9999`), and one whose punctuation shows that
+  digits of a longer alternative are missing (`(5) 95523-4555` under the Brazilian phone format).
 - **The typing formatter no longer deletes what another alternative takes.** With alternatives that differ in letters and
   digits (`AAA-9999|AAA9A99`) it chose one by the number of characters alone and deleted what did not fit, so
   `ABC1D23` could not be typed. It now takes the alternative that keeps what was typed, and reads a value that
-  arrives whole, pasted or filled in by the browser, as the server does. Typed key by key, a value that begins with
+  arrives whole, pasted or filled in by the browser, as the server does. One the server would refuse stays as it
+  arrived, one digit too long included, instead of becoming another number that is accepted. Typed key by key, a value that begins with
   the same digit as a literal of the mask (`+55`) still has to be typed with the literal. The help of
   "Custom mask" says which alternative is used.
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
-  A value the new settings reject, or would read other characters out of than the earlier ones did, stays as it is,
-  as does every value they accept when the format is changed to "None", and a value saved while the task runs is kept.
+  Only values the settings before the change stored are rewritten; one the new settings reject, or an earlier change
+  left behind, stays as it is, as does every value they accept when the format is changed to "None", and a value saved
+  while the task runs is kept.
+- **Saving a form does not rewrite a value nobody touched**, which the current mask could read as another one when it was
+  stored under an earlier mask.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the
   `core_course_create_courses` and `core_course_update_courses` web services. The field keeps the value it had and
   reports the refusal through `debugging()` at developer level; before this the next person to save the course form

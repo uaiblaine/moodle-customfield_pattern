@@ -65,13 +65,17 @@ final class mask_test extends \basic_testcase {
             'without the prefix, one digit short' => ['(55) 99123-456', $ddis, null, null],
             'without the prefix, one digit long' => ['(51) 99123-45678', $ddi, null, null],
             'without the prefix, spaces where the mask has punctuation' =>
-                [' 55 99123 4567 ', $ddi, '+55 (55) 99123-4567', '55991234567'],
+                [' 51 99123 4567 ', $ddi, '+55 (51) 99123-4567', '51991234567'],
+            'the same, or the prefix without an area code' => ['55 99123 4567', $ddi, null, null],
             'literal in the middle left out, a space in its place' => ['1 11', ['9199'], '1111', '111'],
-            'part of the literals typed, with punctuation' => ['+5 (11) 99123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
+            'part of the literals typed' => ['+5 (11) 99123-4567', $ddi, null, null],
+            'the literals typed apart' => ['+5 5 (11) 99123-4567', $ddi, null, null],
+            'the same, letters' => ['B12345', ['BR-99999'], null, null],
+            'the same, or one digit too many' => ['0123456', ['0800999999'], null, null],
             // The same without punctuation, or before the first of it: the value is the beginning of a longer one.
             'prefix typed, two digits short, no punctuation' => ['55119912345', ['5599999999999'], null, null],
             'the same, a literal of four digits' => ['080012', ['0800999999'], null, null],
-            'the same, letters' => ['CT12345', ['CT*******'], null, null],
+            'the same, letters before digits' => ['CT12345', ['CT*******'], null, null],
             'the same, one digit' => ['011112222', ['0999999999'], null, null],
             'the same, a plus sign only' => ['55119912345', ['+5599999999999'], null, null],
             'the same, a literal in the middle' => ['111', ['9199'], null, null],
@@ -94,10 +98,39 @@ final class mask_test extends \basic_testcase {
             'another country code' => ['+51 912 345 678', $ddi, null, null],
             'another country code, other groups' => ['+56 9 1234 5678', $ddi, null, null],
             'another country code, two alternatives' => ['+51 912 345 678', $ddis, null, null],
+            'another country code, as many digits' => ['+34 612 345 678', $ddi, null, null],
+            'another country code, separated as the mask is' => ['+34 61234-5678', $ddi, null, null],
+            'another country code, spaces only' => ['1 212 555 1234', $ddi, null, null],
+            'the prefix typed, digits as an alternative without it takes' =>
+                ['+55 (11) 3333-44', ['(99) 9999-9999', '+55 (99) 99999-9999'], null, null],
             'part of the literals typed, one digit short' => ['+5 (11) 99123-456', $ddi, null, null],
-            'part of the literals typed, two alternatives' =>
-                ['+5 (11) 3333-4444', $ddis, '+55 (11) 3333-4444', '1133334444'],
-            'without the prefix, loosely punctuated' => ['(11) 9 9123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
+            'without the prefix, a space the mask does not have' => ['(11) 9 9123-4567', $ddi, null, null],
+            'with the prefix, a space the mask does not have' =>
+                ['+55 11 9 9123-4567', $ddi, '+55 (11) 99123-4567', '11991234567'],
+            // Punctuation that says which alternative the digits are missing from.
+            'one digit of the area code missing' => ['(5) 95523-4555', $phone, null, null],
+            'the same with the prefix' => ['+55 (5) 95523-4555', $ddis, null, null],
+            'one digit missing at the end' => ['(31) 98765-432', $phone, null, null],
+            'other punctuation, nothing missing' => ['31-98765-4321', $phone, '(31) 98765-4321', '31987654321'],
+            'a space the mask does not have, nothing missing' => ['(31) 9 8765-4321', $phone, '(31) 98765-4321', '31987654321'],
+            // Literals after the characters to fill, or between them.
+            'digits missing before the last literals' => ['95/26', ['9999/26'], null, null],
+            'the same after other literals' => ['PROC-95/26', ['PROC-9999/26'], null, null],
+            'the same without the first punctuation' => ['PROC95/26', ['PROC-9999/26'], null, null],
+            'the same without punctuation' => ['PROC9526', ['PROC-9999/26'], null, null],
+            'the same, an odd number of digits' => ['123/26', ['99999/26'], null, null],
+            'the same with a space' => ['95 26', ['9999/26'], null, null],
+            'digits missing before other last characters' => ['95/25', ['9999/26'], null, null],
+            'the same with a space, other last characters' => ['95 25', ['9999/26'], null, null],
+            'the last literals left out' => ['9526', ['9999/26'], '9526/26', '9526'],
+            'the last literals left out, others typed' => ['PROC-9526', ['PROC-9999/26'], 'PROC-9526/26', '9526'],
+            'the same, a last character as the first of them' => ['PROC9512', ['PROC-9999/26'], 'PROC-9512/26', '9512'],
+            'the last literals typed' => ['9526/26', ['9999/26'], '9526/26', '9526'],
+            'a group missing before literals of its length' => ['12-26', ['99-99-26'], null, null],
+            'the same, other last characters' => ['12-34', ['99-99-26'], '12-34-26', '1234'],
+            'the first group missing before literals of its length' => ['26-12', ['99-26-99'], null, null],
+            'the same, other first characters' => ['11-12', ['99-26-99'], '11-26-12', '1112'],
+            'two literals, either of them left out' => ['1 2 3', ['1-9-2-9'], null, null],
             'the long alternative, not a misread short one' => ['51991234567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the same, typed without the prefix' => ['(51) 99123-4567', $ddis, '+55 (51) 99123-4567', '51991234567'],
             'the short alternative' => ['5132345678', $ddis, '+55 (51) 3234-5678', '5132345678'],
@@ -106,8 +139,9 @@ final class mask_test extends \basic_testcase {
             'the same, typed whole with spaces' => ['0 11 3333 4444', $zero, '0(11) 3333-4444', '1133334444'],
             'the same, raw value of the long one' => ['01133334444', $zero, '0(01) 13333-4444', '01133334444'],
             'complete shape without punctuation' => ['0800123456', $toll, '0800123456', '123456'],
+            'complete shape of an alternative without literals' =>
+                ['080012', ['999999', '0800999999'], '080012', '080012'],
             'complete shape of the other alternative' => ['08-00123456', $toll, '08-00123456', '0800123456'],
-            'part of the literals typed' => ['B12345', ['BR-99999'], 'BR-12345', '12345'],
             'CPF typed with the literals' => ['529.982.247-25', $cpf, '529.982.247-25', '52998224725'],
             'CPF typed without the literals' => ['52998224725', $cpf, '529.982.247-25', '52998224725'],
             'CPF with spaces around and inside' => [' 529 982 247 25 ', $cpf, '529.982.247-25', '52998224725'],
@@ -177,6 +211,84 @@ final class mask_test extends \basic_testcase {
     }
 
     /**
+     * A value with the mask's literals and punctuation that lacks others, anywhere, is never taken for another value
+     *
+     * @return void
+     */
+    public function test_a_value_with_characters_missing_is_not_another_value(): void {
+        $values = [
+            '+55 (99) 99999-9999' => '+55 (55) 55123-4567',
+            '(99) 9999-9999|+55 (99) 99999-9999' => '+55 (55) 55123-4567',
+            '5599999999999' => '5511551234567',
+            '9999/26' => '2626/26',
+            '99999/26' => '12326/26',
+            'PROC-9999/26' => 'PROC-2612/26',
+            '99-99-26' => '26-26-26',
+            '99-26-99' => '26-26-26',
+            '9999926' => '2612626',
+            '55-99-99-55' => '55-55-12-55',
+            '1-9-2-9' => '1-1-2-2',
+            '0800 999 999' => '0800 080 080',
+        ];
+        $refused = 0;
+        foreach ($values as $mask => $value) {
+            $masks = mask::split($mask);
+            $complete = mask::apply($value, $masks);
+            $this->assertSame($value, $complete['masked']);
+            // As it is, and with a space wherever the mask has punctuation.
+            $spaced = fn(string $typed): string => trim(preg_replace('/[^0-9A-Z]+/', ' ', $typed));
+            $this->assertSame($complete, mask::apply($spaced($value), $masks));
+            foreach ($this->with_characters_missing(end($masks), $value) as $short) {
+                foreach ([$short, $spaced($short)] as $typed) {
+                    $this->assertNull(mask::apply($typed, $masks), "{$typed} in {$mask}");
+                    $refused++;
+                }
+            }
+        }
+        $this->assertGreaterThan(1500, $refused);
+    }
+
+    /**
+     * A complete value without one, two or three of the characters that fill tokens, in every combination
+     *
+     * @param string $mask the alternative the value has the shape of
+     * @param string $value
+     * @return array
+     */
+    private function with_characters_missing(string $mask, string $value): array {
+        $short = [];
+        $left = [str_split($value)];
+        for ($missing = 0; $missing < 3; $missing++) {
+            $next = [];
+            foreach ($left as $chars) {
+                foreach (array_keys($chars) as $position) {
+                    if (mask::is_token($mask[$position])) {
+                        $without = array_diff_key($chars, [$position => true]);
+                        $next[implode(' ', array_keys($without))] = $without;
+                    }
+                }
+            }
+            $left = $next;
+            array_push($short, ...array_map('implode', array_values($next)));
+        }
+        return $short;
+    }
+
+    /**
+     * The search for another reading ends in time for the longest mask, of literals the value repeats
+     *
+     * @return void
+     */
+    public function test_the_longest_mask_is_read_in_time(): void {
+        $mask = str_repeat('1-9-', 127) . '1-9';
+        $started = microtime(true);
+        $this->assertNull(mask::apply(trim(str_repeat('1 ', 200)), [$mask]));
+        $this->assertNull(mask::apply(str_repeat('1', 200), [$mask]));
+        $this->assertNull(mask::apply(trim(str_repeat('1 ', 128)), [$mask]));
+        $this->assertLessThan(2, microtime(true) - $started);
+    }
+
+    /**
      * Letters and digits only are read as the typed characters where the field stores those
      *
      * @return void
@@ -186,6 +298,9 @@ final class mask_test extends \basic_testcase {
         $fitted = ['masked' => '5555119912345', 'raw' => '55119912345'];
         $this->assertSame($fitted, mask::apply('55119912345', $mask, true));
         $this->assertNull(mask::apply('55119912345', $mask));
+        // A value shown with its literals is not a raw one of another alternative.
+        $toll = ['0800999999', '99-99999999'];
+        $this->assertSame(['masked' => '0800123456', 'raw' => '123456'], mask::apply('0800123456', $toll, true));
         // No raw value has punctuation.
         $this->assertNull(mask::apply('55-11-22', ['55-99-99-99'], true));
         // Nor any of the literals: with one of them typed, the rest are missing.

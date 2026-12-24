@@ -113,15 +113,15 @@ upgrades, privacy, versioning").
   missing token rejects the value) while `amd/src/mask.js` drops what does not fit. Keep the
   token classes of the two in step, and the readings below in `fitComplete()`; only
   `tests/behat/pattern_field.feature` tests the JS.
-- An alphanumeric literal (`+55`) cannot be told from typed data by looking at one character, so
-  `mask::apply()` tries whole readings in order, each over every alternative before the next
-  (alternative by alternative, a short one that misreads the value wins over the long one that fits).
-  What is known to be stored goes through `apply_stored()`, tokens first. A reading that calls a character
-  equal to a literal part of the value is a guess, and `punctuation_fits()` checks it against the punctuation
-  typed: without that, a number one or two digits short is stored as another one. Where there is no punctuation to
-  check, `is_unfinished()` refuses the reading for a value that is the beginning of the mask's shape; a raw field is
-  exempt for bare values (`$rawstorage`), which it must read back. The by-run reading refuses, on every field, a value
-  that stops inside a run of literals (`ends_in_run()`: `202` or `REG202` where the mask has `2026`). The JS has no such exemption: it leaves the value alone.
+- An alphanumeric literal (`+55`) cannot be told from typed data by looking at one character, and a short value can
+  fill the tokens with it (`95/26` in `9999/26`). One rule, in `mask::apply()`, for every position of the literals: a run is
+  typed or left out whole; a value that leaves one out needs its punctuation where the mask has it (`fill()`'s `agrees`) and
+  no other reading with literals among the characters it took and other characters missing (`reads_otherwise()`). When in
+  doubt it refuses. Do not add an exemption for one position of the literals: that was done four times and each left
+  another. Exempt is only a bare value where raw values are stored (`$rawstorage`), which must be read back. The search goes
+  through the units once with a set of states, because a backtracking one took seconds on a 512-character mask.
+  What is known to be stored goes through `apply_stored()`, tokens first. `fitComplete()` in the JS is the twin and leaves a
+  value alone when it finds no reading.
 - `api` is a published contract: its configuration keys and signatures change only with
   `api::CONFIG_VERSION` (raised when a key changes meaning, never for a new optional key), and the
   controllers take every rule from it (`local\pattern` only for its constants), so a rule has one
@@ -140,11 +140,11 @@ upgrades, privacy, versioning").
   settings cap it at `REGEX_MAX_LENGTH` and try it on a probe value, a smoke test only.
 - A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
   `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
-  earlier settings) under a lock per field; it writes only over the value it read. Values the new
-  settings reject stay, and so do those out of which the new mask reads other characters than the
-  previous one (`previous` in the custom data): an old literal must not become part of a value. It reads a value
-  as the previous settings show it first, because only they know that a raw value has no literals; without a mask in the
-  new settings it leaves the value alone.
+  earlier settings) under a lock per field; it writes only over the value it read. It takes a value
+  apart only when it is in one of the two shapes of the settings before the change (`previous` in the custom data), because
+  `previous` is not always what the value was stored under: one an earlier change left behind carries literals of an older mask.
+  A value the current settings already store is left first (it may have been saved after the change), and so is every one
+  when the new settings have no mask. For the same reason a save with the stored value handed back writes nothing.
   Display falls back to the stored string. profilefield_pattern has the same task: a fix to one goes
   to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
