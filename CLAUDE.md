@@ -144,7 +144,7 @@ upgrades, privacy, versioning").
   value an earlier change left behind belongs to older settings. So the task remembers every earlier setting that a
   value not settled yet may have been stored under (plugin setting `earliersettings_<field id>`, removed with the
   field), adds the `previous` of its own and of the waiting tasks, and rewrites a value only when all of them that
-  would store it exactly so ("Store as" included) read the same characters. Do not guess in another way: accepting the
+  would store it exactly so ("Store as" included) read the same characters, the case aside (`*` changes it; `agreed()` alone compares). Do not guess in another way: accepting the
   other shape too, or the last settings only, was tried and each misread or stranded values (`06245022464` of
   `09999999999` fits `(99) 99999-9999`). A value the current settings store as it is stays, and is settled only when
   no listed setting reads it differently. Settings without a mask are kept while any value is unsettled and read both
