@@ -197,12 +197,17 @@ tables, through core's custom field API:
 
 Changing a field's format, mask, regular expression, maximum length or "Store as" queues an adhoc task
 that rewrites the field's stored values in the new shape on the next cron run, so that uniqueness and
-the My courses grouping keep comparing one shape. Only a value in one of the two shapes of the settings before the
-change, formatted or typed characters only, is rewritten, from its typed characters. Any other is left as it is: one
-the new settings reject, and one an earlier change already left, whose old literals another mask could read as part of
-the value. So is every value the new settings accept when the format is changed to "None": a field that stored typed
-characters only then shows them without punctuation. When the format was "None" before, the new mask's own two shapes
-are the ones that are rewritten. Saving the form with a value nobody touched does not rewrite it either.
+the My courses grouping keep comparing one shape. Only a value in the shape the settings before the change stored,
+as "Store as" said, is rewritten, from its typed characters. Any other is left as it is: one the new settings reject,
+and one an earlier change already left, whose old literals another mask could read as part of the value. So is every
+value the new settings accept when the format is changed to "None": a field that stored typed characters only then
+shows them without punctuation. When the format was "None" before, both shapes of the new mask are rewritten. Saving
+the form with a value nobody touched does not rewrite it either.
+
+A value an earlier change left behind is protected only while the field stores formatted values. Once the field stores
+typed characters only, or has the format "None", such a value cannot be told from one typed there: when it has as many
+characters as the mask takes, the next change reads its old literals as part of it (`06245022464`, stored under
+`09999999999`, becomes `(06) 24502-2464` under `(99) 99999-9999`). Correct the values left behind before such a change.
 
 Like core's "Short text" field, its privacy provider is a `null_provider` that also implements
 core's `customfield_provider`: when the component that owns a custom field area exports a user's
@@ -230,7 +235,8 @@ Troubleshooting
   `admin/cli/adhoc_task.php --execute`); any other is shown as stored until somebody types it again.
 - **Two courses hold the same unique value in different shapes**: the settings were changed under a
   version that did not rewrite stored values. Change "Store as", save, change it back and save, then
-  run cron.
+  run cron. Do not do this on a field whose mask changed, letters and digits included, before the values stored under
+  the earlier mask are corrected: they could be rewritten as other values ("Data stored" says why).
 
 
 License
