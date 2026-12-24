@@ -390,7 +390,7 @@ const caretAfter = (value, count) => {
 };
 
 /**
- * Reformat one input after the user typed, deleted or pasted into it.
+ * Reformat one input after the user typed or pasted into it.
  *
  * A value that arrived whole and that the server would refuse stays as it arrived, for the server to refuse: dropping
  * what does not fit would make another value of it.
@@ -426,7 +426,18 @@ const applyMask = (input, whole) => {
 };
 
 /**
- * Whether an input event is one step of typing: a key, a composition, a deletion, an undo.
+ * Whether an input event only took characters away.
+ *
+ * What a deletion leaves is not formatted: the mask would put its literals back, so that Delete at the start of
+ * `+55 (11) 99123` took nothing away, and would move the characters after a gap. The next key formats the value.
+ *
+ * @param {InputEvent} event The event.
+ * @returns {boolean}
+ */
+const isDeletion = (event) => /^delete/.test(event.inputType || '');
+
+/**
+ * Whether an input event is one step of typing: a key, a composition, an undo.
  *
  * Anything else puts a whole value in the input: a paste, a drop, a replacement, and the browser's or a
  * password manager's autofill, whose event often names no type at all.
@@ -434,7 +445,7 @@ const applyMask = (input, whole) => {
  * @param {InputEvent} event The event.
  * @returns {boolean}
  */
-const isTyping = (event) => /^(insert(Text|CompositionText|FromComposition)$|delete|history)/.test(event.inputType || '');
+const isTyping = (event) => /^(insert(Text|CompositionText|FromComposition)$|history)/.test(event.inputType || '');
 
 /**
  * Handle an input event anywhere in the document.
@@ -443,7 +454,7 @@ const isTyping = (event) => /^(insert(Text|CompositionText|FromComposition)$|del
  */
 const handleInput = (event) => {
     const input = event.target;
-    if (!(input instanceof HTMLInputElement) || !input.matches(SELECTOR) || event.isComposing) {
+    if (!(input instanceof HTMLInputElement) || !input.matches(SELECTOR) || event.isComposing || isDeletion(event)) {
         return;
     }
     applyMask(input, !isTyping(event));
