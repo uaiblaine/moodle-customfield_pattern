@@ -207,6 +207,23 @@ const isUnfinished = (chars, mask, gaps) => {
 };
 
 /**
+ * Whether a value stops inside a run of literals: from a position on it is the first ones.
+ *
+ * They have to be together, and not separated from what is before them where the mask has nothing.
+ *
+ * @param {string[]} chars The letters and digits of the value, in order.
+ * @param {number} position Position in them where the run would begin.
+ * @param {string} run The literals, letters and digits.
+ * @param {string[][]} gaps What {@see gapsOf} returns for the value.
+ * @param {string[]} punctuation The mask's literals right before the run that are neither letters nor digits.
+ * @returns {boolean}
+ */
+const endsInRun = (chars, position, run, gaps, punctuation) =>
+    run.toUpperCase().startsWith(chars.slice(position).join('').toUpperCase()) &&
+        gaps.slice(position + 1, chars.length).every((gap) => gap.length === 0) &&
+        punctuationFits(gaps[position], punctuation, position === 0 || punctuation.length > 0);
+
+/**
  * Fit a complete value into one alternative, strictly.
  *
  * @param {string[]} chars The letters and digits of the value, in order.
@@ -245,13 +262,16 @@ const fitWhole = (chars, mask, gaps, byRun) => {
             punctuation.push(part);
             continue;
         }
-        punctuation = [];
         const typed = chars.slice(position, position + part.length).join('').toUpperCase();
         if (byRun && typed === part.toUpperCase()) {
             position += part.length;
-        } else if (typed[0] === part[0].toUpperCase()) {
+        } else if (byRun && typed[0] === part[0].toUpperCase()) {
+            if (endsInRun(chars, position, part, gaps, punctuation)) {
+                return null;
+            }
             guessed = true;
         }
+        punctuation = [];
     }
     if (position !== chars.length || (guessed && !punctuationFits(gaps[position], punctuation, true))) {
         return null;

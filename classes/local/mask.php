@@ -190,8 +190,9 @@ final class mask {
      *
      * Where the mask has no punctuation there is none to disagree, so a value that is the beginning of a
      * longer one, literals included, is never read as typed without them ({@see self::is_unfinished()}):
-     * `55119912345` is two digits short of `5599999999999`. Only a field that stores the typed characters
-     * takes it, because there it may be a stored value.
+     * `55119912345` is two digits short of `5599999999999`, and `202` is the beginning of `2026/999`. Only a field
+     * that stores the typed characters takes them, because there they may be stored values. A value that has some of
+     * the literals and stops inside the next run of them (`REG202` in `REG-2026-999`) fits nowhere.
      *
      * A value longer, in bytes, than {@see self::INPUT_BYTES_PER_MASK_CHARACTER} times the
      * longest alternative fits nothing, before it is split: whitespace and literals are dropped
@@ -381,6 +382,9 @@ final class mask {
                 if (strcasecmp(implode('', array_slice($chars, $position, strlen($run))), $run) === 0) {
                     $position += strlen($run);
                 } else if (strcasecmp($chars[$position] ?? '', $maskchar) === 0) {
+                    if (self::ends_in_run($chars, $position, $run, $gaps, $punctuation)) {
+                        return null;
+                    }
                     // The run typed in part, or another value that begins as it does: from here on it is a guess.
                     $guessed = true;
                 }
@@ -429,6 +433,25 @@ final class mask {
             $position++;
         }
         return $literals > 0;
+    }
+
+    /**
+     * Whether a value stops inside a run of alphanumeric literals: from a position on it is the first ones
+     *
+     * They have to be together, and not separated from what is before them where the mask has nothing.
+     *
+     * @param array $chars the input's ASCII letters and digits, in order
+     * @param int $position position in them where the run would begin
+     * @param string $run the literals
+     * @param array $gaps see {@see self::apply_one()}
+     * @param array $punctuation the mask's non-alphanumeric literals right before the run
+     * @return bool
+     */
+    private static function ends_in_run(array $chars, int $position, string $run, array $gaps, array $punctuation): bool {
+        $rest = implode('', array_slice($chars, $position));
+        $between = array_slice($gaps, $position + 1, strlen($rest) - 1);
+        return strncasecmp($run, $rest, strlen($rest)) === 0 && array_merge(...$between) === []
+            && self::punctuation_fits($gaps[$position] ?? [], $punctuation, $position === 0 || $punctuation !== []);
     }
 
     /**

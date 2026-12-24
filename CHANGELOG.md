@@ -16,9 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a web service) may leave such literals out (`(51) 99123-4567`), and a value with the complete shape of an
   alternative always takes that one. The punctuation of a value read without its literals has to agree with the
   mask, so `+55 (11) 99123-45`, two digits short, is refused as before, and so are `+51 912 345 678` and, under a mask
-  without punctuation (`5599999999999`), `55119912345`. A field that stores the typed characters only takes that last one,
-  which may be a value it stored: give its mask punctuation. A number that was
-  already stored wrong cannot be told apart and has to be corrected by hand.
+  without punctuation (`5599999999999`), `55119912345`, or `202` under `2026/999`. A field that stores the typed characters
+  only takes these last two, which may be values it stored: "Mask syntax" in the README says which masks avoid it. A
+  number that was already stored wrong cannot be told apart and has to be corrected by hand.
 - **The typing formatter no longer deletes what another alternative takes.** With alternatives that differ in letters and
   digits (`AAA-9999|AAA9A99`) it chose one by the number of characters alone and deleted what did not fit, so
   `ABC1D23` could not be typed. It now takes the alternative that keeps what was typed, and reads a value that
@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
   A value the new settings reject, or would read other characters out of than the earlier ones did, stays as it is,
-  and a value saved while the task runs is kept.
+  as does every value they accept when the format is changed to "None", and a value saved while the task runs is kept.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the
   `core_course_create_courses` and `core_course_update_courses` web services. The field keeps the value it had and
   reports the refusal through `debugging()` at developer level; before this the next person to save the course form
