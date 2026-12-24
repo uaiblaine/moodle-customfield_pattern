@@ -173,7 +173,7 @@ final class pattern {
         if ($value === '' || !$this->masks) {
             return $value;
         }
-        $fitted = mask::apply($value, $this->masks);
+        $fitted = mask::apply($value, $this->masks, $this->storeformat === self::STORE_RAW);
         if ($fitted === null) {
             return $value;
         }
@@ -198,7 +198,7 @@ final class pattern {
 
         $normalised = $value;
         if ($this->masks) {
-            $fitted = mask::apply($value, $this->masks);
+            $fitted = mask::apply($value, $this->masks, $this->storeformat === self::STORE_RAW);
             if ($fitted === null) {
                 return get_string('errormask', 'customfield_pattern', s(implode(' | ', $this->masks)));
             }

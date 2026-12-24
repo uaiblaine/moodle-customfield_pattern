@@ -127,6 +127,7 @@ final class api_test extends \advanced_testcase {
             'another area code' => [$one, '+55 (31) 99123-4567'],
             'two alternatives, long' => [$two, '+55 (51) 99123-4567'],
             'two alternatives, short' => [$two, '+55 (55) 3234-5678'],
+            'no punctuation, a raw value that begins as the literals' => ['5599999999999', '5555119912345'],
             'another alternative shaped as the raw value' => ['0800999999|99-99999999', '08-00123456'],
         ];
     }

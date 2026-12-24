@@ -186,6 +186,12 @@ final class mask {
      * The last two are guesses about characters that look like a literal, so the punctuation and the
      * spaces of the value must agree with them ({@see self::punctuation_fits()}). `+55 (11) 99123-45` has
      * the eleven digits of `+55 (99) 99999-9999`, but not as an area code 55: it is two digits short.
+     * So is the third one from a run on that the value has in part (`+51 912 345 678`).
+     *
+     * Where the mask has no punctuation there is none to disagree, so a value that is the beginning of a
+     * longer one, literals included, is never read as typed without them ({@see self::is_unfinished()}):
+     * `55119912345` is two digits short of `5599999999999`. Only a field that stores the typed characters
+     * takes it, because there it may be a stored value.
      *
      * A value longer, in bytes, than {@see self::INPUT_BYTES_PER_MASK_CHARACTER} times the
      * longest alternative fits nothing, before it is split: whitespace and literals are dropped
@@ -194,10 +200,12 @@ final class mask {
      *
      * @param string $value the typed value
      * @param array $alternatives list of alternative masks
+     * @param bool $rawstorage whether the field stores the token characters only, so that letters and digits
+     *      alone may be a value as it was stored
      * @return array|null null when no alternative fits, else ['masked' => the value with the
      *      literals, 'raw' => the token characters only]
      */
-    public static function apply(string $value, array $alternatives): ?array {
+    public static function apply(string $value, array $alternatives, bool $rawstorage = false): ?array {
         if (strlen($value) > self::INPUT_BYTES_PER_MASK_CHARACTER * self::max_length($alternatives)) {
             return null;
         }
@@ -234,6 +242,7 @@ final class mask {
         $readings = [self::LITERALS_BY_RUN, self::LITERALS_LEFT_OUT, self::LITERALS_BY_CHARACTER];
         if (count($chars) === count($typed)) {
             array_unshift($readings, self::LITERALS_LEFT_OUT);
+            $gaps = $rawstorage ? [] : $gaps;
         }
         foreach ($readings as $reading) {
             $result = self::first_fit($chars, $alternatives, $reading, $gaps);
@@ -315,10 +324,14 @@ final class mask {
      * @param string $alternative one alternative mask
      * @param int $reading one of the LITERALS_* constants
      * @param array $gaps the other characters typed before each of them and after the last, a list per
-     *      position; a reading that guesses is checked against them, and nothing is checked when empty
+     *      position; a reading that guesses is checked against them, and nothing is checked when the list is empty
      * @return array|null see {@see self::apply()}
      */
     private static function apply_one(array $chars, string $alternative, int $reading, array $gaps = []): ?array {
+        if ($reading === self::LITERALS_LEFT_OUT && $gaps && self::is_unfinished($chars, $alternative, $gaps)) {
+            return null;
+        }
+
         $count = count($chars);
         $guessed = $reading !== self::LITERALS_BY_RUN;
         // The mask's punctuation since the last character taken, or since a literal read as left out: what
@@ -367,6 +380,9 @@ final class mask {
                 $literalsuntil = $index + strlen($run);
                 if (strcasecmp(implode('', array_slice($chars, $position, strlen($run))), $run) === 0) {
                     $position += strlen($run);
+                } else if (strcasecmp($chars[$position] ?? '', $maskchar) === 0) {
+                    // The run typed in part, or another value that begins as it does: from here on it is a guess.
+                    $guessed = true;
                 }
             }
             $punctuation = [];
@@ -375,6 +391,44 @@ final class mask {
             return null;
         }
         return ['masked' => $masked, 'raw' => $raw];
+    }
+
+    /**
+     * Whether a value is the beginning of a longer one, with the literals of the mask in their places
+     *
+     * It is when its letters and digits are the mask's first ones, an alphanumeric literal among them, and
+     * are separated where the mask separates them. What the mask has before the first one may be missing.
+     *
+     * @param array $chars the input's ASCII letters and digits, in order
+     * @param string $alternative one alternative mask
+     * @param array $gaps see {@see self::apply_one()}
+     * @return bool
+     */
+    private static function is_unfinished(array $chars, string $alternative, array $gaps): bool {
+        $position = 0;
+        $literals = 0;
+        $punctuation = [];
+        foreach (self::chars($alternative) as $maskchar) {
+            if ($position === count($chars)) {
+                break;
+            }
+            $token = self::is_token($maskchar);
+            if (!$token && !self::is_alphanumeric($maskchar)) {
+                $punctuation[] = $maskchar;
+                continue;
+            }
+            $matches = $token
+                ? self::fits($maskchar, $chars[$position])
+                : strcasecmp($maskchar, $chars[$position]) === 0;
+            $separated = $position === 0 || ($punctuation === []) === ($gaps[$position] === []);
+            if (!$matches || !$separated || !self::punctuation_fits($gaps[$position], $punctuation, true)) {
+                return false;
+            }
+            $literals += $token ? 0 : 1;
+            $punctuation = [];
+            $position++;
+        }
+        return $literals > 0;
     }
 
     /**

@@ -75,17 +75,24 @@ or without the literals and with spaces; anything else is rejected.
 A literal may be a letter or a digit, as in `+55 (99) 99999-9999`. It may be typed or left out like any
 other, also when the value begins with the same digits: `+55 (55) 99123-4567`, `(55) 99123-4567`
 and `55991234567` are one number. In such a value the punctuation and spaces have to be where the mask has
-them: `+55 (11) 99123-45`, two digits short, is refused and not read as a number of area code 55.
+them: `+55 (11) 99123-45`, two digits short, is refused and not read as a number of area code 55, and so is
+`+51 912 345 678`, a number of another country. A value that is the beginning of a longer one, literals included,
+is refused as well: under `5599999999999`, `55119912345` is two digits short and not a number of area code 55.
 
 That holds for a value that arrives whole: pasted, filled in by the browser, uploaded or sent by a web
 service. **Typed key by key in the form, a value that begins with the same digit as the literal needs the
 literal**: the formatter takes a first `5` for the 5 of `+55`, so a number of area code 51 has to be typed
 from the `+55` on. Typed without it, it shows as another number (`+55 (19) ...`), which the field may accept.
 
-A value typed as letters and digits only is read without the
+Any other value of letters and digits only is read without the
 literals when it fills the mask that way, so avoid alternatives that differ only by such a literal
 (`0(99) 9999-9999|0(99) 99999-9999`): there `01133334444` can mean two numbers, and
 `0(11) 3333-4444` has to be typed whole.
+
+**With "Store as" set to "Typed characters only", a mask with letters or digits as literals needs
+punctuation.** What that field stores has no literals, so under `5599999999999` it has to take `55119912345` as a
+whole value and cannot tell that two digits are missing. With `+55 (99) 99999-9999` a number typed in the form
+keeps its punctuation, and a short one is refused.
 
 ### Where values are and are not checked
 

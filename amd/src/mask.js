@@ -173,15 +173,55 @@ const punctuationFits = (typed, punctuation, blankFits) => {
 };
 
 /**
+ * Whether a value is the beginning of a longer one, with the literals of the mask in their places.
+ *
+ * @param {string[]} chars The letters and digits of the value, in order.
+ * @param {string} mask One alternative mask.
+ * @param {string[][]} gaps What {@see gapsOf} returns for the value.
+ * @returns {boolean}
+ */
+const isUnfinished = (chars, mask, gaps) => {
+    let position = 0;
+    let literals = 0;
+    let punctuation = [];
+    for (const maskChar of Array.from(mask)) {
+        if (position === chars.length) {
+            break;
+        }
+        const token = isToken(maskChar);
+        if (!token && !isTyped(maskChar)) {
+            punctuation.push(maskChar);
+            continue;
+        }
+        const matches = token ? fits(maskChar, chars[position])
+            : maskChar.toUpperCase() === chars[position].toUpperCase();
+        const separated = position === 0 || (punctuation.length === 0) === (gaps[position].length === 0);
+        if (!matches || !separated || !punctuationFits(gaps[position], punctuation, true)) {
+            return false;
+        }
+        literals += token ? 0 : 1;
+        punctuation = [];
+        position++;
+    }
+    return literals > 0;
+};
+
+/**
  * Fit a complete value into one alternative, strictly.
  *
  * @param {string[]} chars The letters and digits of the value, in order.
  * @param {string} mask One alternative mask.
- * @param {string[][]|null} gaps Null to take a run of alphanumeric literals the value has in its place for the
- *     literals; what {@see gapsOf} returns to read them as left out, if the punctuation of the value agrees.
+ * @param {string[][]} gaps What {@see gapsOf} returns for the value.
+ * @param {boolean} byRun Whether to take a run of alphanumeric literals the value has in its place for the
+ *     literals, instead of reading them all as left out. Where the value has only the first character of the run,
+ *     and wherever they are read as left out, the punctuation of the value has to agree.
  * @returns {string|null} The masked value, null when the value does not fill the mask exactly.
  */
-const fitWhole = (chars, mask, gaps) => {
+const fitWhole = (chars, mask, gaps, byRun) => {
+    if (!byRun && isUnfinished(chars, mask, gaps)) {
+        return null;
+    }
+    let guessed = !byRun;
     let output = '';
     let position = 0;
     let punctuation = [];
@@ -190,7 +230,7 @@ const fitWhole = (chars, mask, gaps) => {
     for (const part of mask.match(/[9A*]|[0-8B-Za-z]+|[^0-9A-Za-z*]/gu)) {
         if (isToken(part)) {
             if (position >= chars.length || !fits(part, chars[position]) ||
-                    (gaps && !punctuationFits(gaps[position], punctuation, blankFits))) {
+                    (guessed && !punctuationFits(gaps[position], punctuation, blankFits))) {
                 return null;
             }
             output += part === '*' ? chars[position].toUpperCase() : chars[position];
@@ -206,12 +246,14 @@ const fitWhole = (chars, mask, gaps) => {
             continue;
         }
         punctuation = [];
-        const typed = chars.slice(position, position + part.length).join('');
-        if (!gaps && typed.toUpperCase() === part.toUpperCase()) {
+        const typed = chars.slice(position, position + part.length).join('').toUpperCase();
+        if (byRun && typed === part.toUpperCase()) {
             position += part.length;
+        } else if (typed[0] === part[0].toUpperCase()) {
+            guessed = true;
         }
     }
-    if (position !== chars.length || (gaps && !punctuationFits(gaps[position], punctuation, true))) {
+    if (position !== chars.length || (guessed && !punctuationFits(gaps[position], punctuation, true))) {
         return null;
     }
     return output;
@@ -223,27 +265,27 @@ const fitWhole = (chars, mask, gaps) => {
  * The lenient formatting takes a leading 5 for the literal of +55 (99) 99999-9999, which is right
  * while the user types the prefix and loses a digit of a pasted 51991234567.
  *
+ * A field that stores the typed characters only reads a value such as 55119912345 under 5599999999999 as one
+ * it stored. Here it stays as it is, which that field accepts and the others refuse as too short.
+ *
  * @param {string} value The value of the input, trimmed.
  * @param {string[]} chars Its letters and digits, in order.
  * @param {string[]} masks The alternatives, in the order they are configured.
  * @returns {string|null} The masked value, null when no alternative is filled exactly.
  */
 const fitComplete = (value, chars, masks) => {
-    const complete = masks.map((mask) => fitWhole(chars, mask, null))
+    const gaps = gapsOf(value);
+    const complete = masks.map((mask) => fitWhole(chars, mask, gaps, true))
         .find((fitted) => fitted !== null && fitted.toUpperCase() === value.toUpperCase());
     if (complete !== undefined) {
         return complete;
     }
 
-    const gaps = gapsOf(value);
-    const readings = [null, gaps];
-    if (chars.length === value.length) {
-        // Letters and digits only: they are the characters of the tokens when they fill them.
-        readings.unshift(gaps);
-    }
-    for (const reading of readings) {
+    // Letters and digits only: they are the characters of the tokens when they fill them.
+    const readings = chars.length === value.length ? [false, true] : [true, false];
+    for (const byRun of readings) {
         for (const mask of masks) {
-            const fitted = fitWhole(chars, mask, reading);
+            const fitted = fitWhole(chars, mask, gaps, byRun);
             if (fitted !== null) {
                 return fitted;
             }
