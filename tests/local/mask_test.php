@@ -37,7 +37,29 @@ final class mask_test extends \basic_testcase {
         $cpf = ['999.999.999-99'];
         $cnpj = ['**.***.***/****-99'];
         $phone = ['(99) 9999-9999', '(99) 99999-9999'];
+        $ddi = ['+55 (99) 99999-9999'];
+        $ddis = ['+55 (99) 9999-9999', '+55 (99) 99999-9999'];
+        $zero = ['0(99) 9999-9999', '0(99) 99999-9999'];
+        $toll = ['0800999999', '99-99999999'];
         return [
+            // A literal that is a digit, against values that begin with the same digit.
+            'raw value that begins as the literals' => ['55991234567', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'raw value that begins as one literal' => ['51991234567', $ddi, '+55 (51) 99123-4567', '51991234567'],
+            'the same, typed whole' => ['+55 (55) 99123-4567', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'the same, typed whole without punctuation' => ['5555991234567', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'typed without the prefix' => ['(51) 99123-4567', $ddi, '+55 (51) 99123-4567', '51991234567'],
+            'typed without a prefix it begins as' => ['(55) 99123-4567', $ddi, '+55 (55) 99123-4567', '55991234567'],
+            'one digit short is still refused' => ['5199123456', $ddi, null, null],
+            'the long alternative, not a misread short one' => ['51991234567', $ddis, '+55 (51) 99123-4567', '51991234567'],
+            'the same, typed without the prefix' => ['(51) 99123-4567', $ddis, '+55 (51) 99123-4567', '51991234567'],
+            'the short alternative' => ['5132345678', $ddis, '+55 (51) 3234-5678', '5132345678'],
+            'the short alternative typed whole' => ['+55 (31) 3234-5678', $ddis, '+55 (31) 3234-5678', '3132345678'],
+            'alternatives that differ by the literal, typed whole' => ['0(11) 3333-4444', $zero, '0(11) 3333-4444', '1133334444'],
+            'the same, typed whole with spaces' => ['0 11 3333 4444', $zero, '0(11) 3333-4444', '1133334444'],
+            'the same, raw value of the long one' => ['01133334444', $zero, '0(01) 13333-4444', '01133334444'],
+            'complete shape without punctuation' => ['0800123456', $toll, '0800123456', '123456'],
+            'complete shape of the other alternative' => ['08-00123456', $toll, '08-00123456', '0800123456'],
+            'part of the literals typed' => ['B12345', ['BR-99999'], 'BR-12345', '12345'],
             'CPF typed with the literals' => ['529.982.247-25', $cpf, '529.982.247-25', '52998224725'],
             'CPF typed without the literals' => ['52998224725', $cpf, '529.982.247-25', '52998224725'],
             'CPF with spaces around and inside' => [' 529 982 247 25 ', $cpf, '529.982.247-25', '52998224725'],
@@ -73,6 +95,20 @@ final class mask_test extends \basic_testcase {
     public function test_apply(string $value, array $masks, ?string $masked, ?string $raw): void {
         $expected = $masked === null ? null : ['masked' => $masked, 'raw' => $raw];
         $this->assertSame($expected, mask::apply($value, $masks));
+    }
+
+    /**
+     * A raw value is read back into the alternative it was stored from
+     *
+     * @return void
+     */
+    public function test_apply_stored(): void {
+        $toll = ['0800999999', '99-99999999'];
+        $this->assertSame(['masked' => '08-00123456', 'raw' => '0800123456'], mask::apply_stored('0800123456', $toll));
+        $this->assertSame(['masked' => '0800123456', 'raw' => '123456'], mask::apply_stored('123456', $toll));
+        // A value that still carries its literals is read as typed input is.
+        $this->assertSame(['masked' => '08-00123456', 'raw' => '0800123456'], mask::apply_stored('08-00123456', $toll));
+        $this->assertNull(mask::apply_stored('12345', $toll));
     }
 
     /**

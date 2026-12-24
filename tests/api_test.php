@@ -114,6 +114,59 @@ final class api_test extends \advanced_testcase {
     }
 
     /**
+     * Masks with a digit among their literals, and what is typed into them
+     *
+     * @return array
+     */
+    public static function literal_digit_provider(): array {
+        $one = '+55 (99) 99999-9999';
+        $two = '+55 (99) 9999-9999|+55 (99) 99999-9999';
+        return [
+            'area code equal to the prefix' => [$one, '+55 (55) 99123-4567'],
+            'area code that begins as the prefix' => [$one, '+55 (51) 99123-4567'],
+            'another area code' => [$one, '+55 (31) 99123-4567'],
+            'two alternatives, long' => [$two, '+55 (51) 99123-4567'],
+            'two alternatives, short' => [$two, '+55 (55) 3234-5678'],
+            'another alternative shaped as the raw value' => ['0800999999|99-99999999', '08-00123456'],
+        ];
+    }
+
+    /**
+     * What is stored is shown as it was typed, and is accepted again from the form in either storage format
+     *
+     * @param string $mask
+     * @param string $typed
+     * @return void
+     */
+    #[DataProvider('literal_digit_provider')]
+    public function test_stored_value_is_read_back(string $mask, string $typed): void {
+        foreach (['raw', 'masked'] as $storeformat) {
+            $config = ['preset' => 'custom', 'mask' => $mask, 'storeformat' => $storeformat];
+            $this->assertNull(api::validate($config, $typed));
+            $stored = api::normalise($config, $typed);
+            $shown = api::format($config, $stored);
+            $this->assertSame($typed, $shown);
+            $this->assertNull(api::validate($config, $shown));
+            $this->assertSame($stored, api::normalise($config, $shown));
+        }
+    }
+
+    /**
+     * A raw value handed back as it is stored, as the upload tools do, passes unchanged
+     *
+     * @return void
+     */
+    public function test_raw_value_is_accepted_as_stored(): void {
+        $config = ['preset' => 'custom', 'mask' => '+55 (99) 9999-9999|+55 (99) 99999-9999', 'storeformat' => 'raw'];
+        foreach (['55991234567', '51991234567', '31991234567', '5532345678'] as $stored) {
+            $this->assertNull(api::validate($config, $stored));
+            $this->assertSame($stored, api::normalise($config, $stored));
+        }
+        // Control: one digit short of every alternative.
+        $this->assertNotNull(api::validate($config, '559912345'));
+    }
+
+    /**
      * The regex error message is formatted, in the given context or the system one
      *
      * @return void

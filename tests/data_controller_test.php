@@ -152,18 +152,81 @@ final class data_controller_test extends \advanced_testcase {
             'customfield_cpf' => ' 52998224725 ',
             'customfield_cnpj' => '12.abc.345/01de-35',
             'customfield_phone' => '31987654321',
-            'customfield_code' => 'abc123',
+            'customfield_code' => 'Abc123',
         ]);
 
         $stored = $DB->get_records_menu('customfield_data', ['instanceid' => $course->id], '', 'fieldid, charvalue');
         $this->assertSame('529.982.247-25', $stored[$this->fields['cpf']->get('id')]);
         $this->assertSame('12ABC34501DE35', $stored[$this->fields['cnpj']->get('id')]);
         $this->assertSame('(31) 98765-4321', $stored[$this->fields['phone']->get('id')]);
-        $this->assertSame('abc-123', $stored[$this->fields['code']->get('id')]);
+        $this->assertSame('Abc-123', $stored[$this->fields['code']->get('id')]);
 
         $this->assertSame('12ABC34501DE35', $this->get_data((int) $course->id, 'cnpj')->get_value());
         $this->assertSame('12.ABC.345/01DE-35', $this->get_data((int) $course->id, 'cnpj')->export_value());
         $this->assertSame('529.982.247-25', $this->get_data((int) $course->id, 'cpf')->export_value());
+    }
+
+    /**
+     * core_course_update_courses and core_course_create_courses, which do not validate, never store a rejected value
+     *
+     * @return void
+     */
+    public function test_course_web_services_refuse_a_rejected_value(): void {
+        global $DB;
+        $this->setAdminUser();
+        $_POST['sesskey'] = sesskey();
+        $course = $this->getDataGenerator()->create_course();
+        $fieldid = $this->fields['cnpj']->get('id');
+        $update = fn(string $value) => \core_external\external_api::call_external_function('core_course_update_courses', [
+            'courses' => [['id' => $course->id, 'customfields' => [['shortname' => 'cnpj', 'value' => $value]]]],
+        ]);
+        $stored = fn(int $courseid) => $DB->get_field('customfield_data', 'charvalue', [
+            'fieldid' => $fieldid, 'instanceid' => $courseid,
+        ]);
+
+        // Control: a valid value on the same call is stored.
+        $this->assertFalse($update('12.abc.345/01de-35')['error']);
+        $this->assertSame('12ABC34501DE35', $stored((int) $course->id));
+
+        $this->assertFalse($update('00000000000000')['error']);
+        $this->assertDebuggingCalled("Custom field cnpj of instance {$course->id} kept its stored value: " .
+            get_string('errorcnpj', 'customfield_pattern'));
+        $this->assertSame('12ABC34501DE35', $stored((int) $course->id));
+
+        // An empty value still clears the field.
+        $this->assertFalse($update('')['error']);
+        $this->assertSame('', $stored((int) $course->id));
+
+        $result = \core_external\external_api::call_external_function('core_course_create_courses', ['courses' => [[
+            'fullname' => 'New', 'shortname' => 'new', 'categoryid' => $course->category,
+            'customfields' => [['shortname' => 'cnpj', 'value' => '00000000000000']],
+        ]]]);
+        $this->assertFalse($result['error']);
+        $this->assertDebuggingCalled();
+        $this->assertFalse($stored((int) $result['data'][0]['id']));
+    }
+
+    /**
+     * Saving again a stored value the current settings reject keeps it and reports nothing
+     *
+     * @return void
+     */
+    public function test_saving_the_stored_rejected_value_is_silent(): void {
+        global $DB;
+        $course = $this->getDataGenerator()->create_course();
+        $this->get_generator()->add_instance_data($this->fields['cpf'], (int) $course->id, '529.982.247-25');
+        $where = ['fieldid' => $this->fields['cpf']->get('id'), 'instanceid' => $course->id];
+        $DB->set_field('customfield_data', 'charvalue', '529.982.247-26', $where);
+        $handler = $this->category->get_handler();
+
+        $handler->instance_form_save((object) ['id' => $course->id, 'customfield_cpf' => '529.982.247-26']);
+        $this->assertDebuggingNotCalled();
+        $this->assertSame('529.982.247-26', $DB->get_field('customfield_data', 'charvalue', $where));
+
+        // Control: another rejected value is reported.
+        $handler->instance_form_save((object) ['id' => $course->id, 'customfield_cpf' => '111.111.111-11']);
+        $this->assertDebuggingCalled();
+        $this->assertSame('529.982.247-26', $DB->get_field('customfield_data', 'charvalue', $where));
     }
 
     /**

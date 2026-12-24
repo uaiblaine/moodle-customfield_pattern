@@ -17,6 +17,7 @@
 namespace customfield_pattern;
 
 use customfield_pattern\local\pattern;
+use customfield_pattern\task\renormalise_values;
 
 /**
  * Field controller of the pattern custom field: configuration form and value API
@@ -37,6 +38,9 @@ class field_controller extends \core_customfield\field_controller {
 
     /** @var int Largest value the charvalue column takes, as customfield_text allows. */
     private const MAX_LENGTH = 1333;
+
+    /** @var array Settings that decide which values are accepted and the shape they are stored in. */
+    private const VALUE_SETTINGS = ['preset', 'mask', 'regex', 'storeformat', 'maxlength'];
 
     /**
      * Add the settings of a pattern field to the configuration form
@@ -142,6 +146,42 @@ class field_controller extends \core_customfield\field_controller {
         }
 
         return $errors;
+    }
+
+    /**
+     * Save the field and, when the settings its values depend on changed, have its stored values rewritten
+     *
+     * Uniqueness and the My courses grouping compare stored values, so they need one shape. The
+     * task is queued after the settings are saved: a cron that picks it up at once reads the new ones.
+     *
+     * @return void
+     */
+    public function save() {
+        global $DB;
+        $before = $this->get('id') ? $DB->get_field('customfield_field', 'configdata', ['id' => $this->get('id')]) : false;
+        parent::save();
+        if ($before === false) {
+            return;
+        }
+        $before = json_decode((string) $before, true);
+        if (self::value_settings(is_array($before) ? $before : []) !== self::value_settings($this->get_config())) {
+            renormalise_values::queue((int) $this->get('id'));
+        }
+    }
+
+    /**
+     * The settings of a configuration that the stored values depend on, in a comparable form
+     *
+     * @param array $config
+     * @return array setting => trimmed string, '' when absent
+     */
+    private static function value_settings(array $config): array {
+        $settings = [];
+        foreach (self::VALUE_SETTINGS as $name) {
+            $value = $config[$name] ?? '';
+            $settings[$name] = is_scalar($value) ? trim((string) $value) : '';
+        }
+        return $settings;
     }
 
     /**

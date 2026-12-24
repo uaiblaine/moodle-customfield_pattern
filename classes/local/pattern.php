@@ -240,7 +240,7 @@ final class pattern {
         if ($stored === '' || $this->storeformat !== self::STORE_RAW || !$this->masks) {
             return $stored;
         }
-        $fitted = mask::apply($stored, $this->masks);
+        $fitted = mask::apply_stored($stored, $this->masks);
         // A value stored under an earlier mask may not fit the current one: show it as stored.
         return $fitted === null ? $stored : $fitted['masked'];
     }

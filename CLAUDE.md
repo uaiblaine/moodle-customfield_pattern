@@ -91,6 +91,7 @@ classes/field_controller.php   config form + validation; value API (normalise/va
 classes/data_controller.php    instance form element, validation, normalised save, export
 classes/local/pattern.php      the rules of one configuration (presets, storage, regex), pure
 classes/local/mask.php         mask parsing and strict application, pure static
+classes/task/renormalise_values.php  rewrites stored values after a settings change
 classes/local/checkdigit.php   CPF and CNPJ (alphanumeric) check digits, pure static
 amd/src/mask.js                lenient typing aid, document-level input listener
 ```
@@ -110,7 +111,12 @@ upgrades, privacy, versioning").
 
 - The server is the authority: `local\mask::apply()` is strict (an unexpected character or a
   missing token rejects the value) while `amd/src/mask.js` drops what does not fit. Keep the
-  token classes of the two in step; nothing tests the JS.
+  token classes of the two in step, and the readings below in `fitPasted()`; only
+  `tests/behat/pattern_field.feature` tests the JS.
+- An alphanumeric literal (`+55`) cannot be told from typed data by looking at one character, so
+  `mask::apply()` tries whole readings in order, each over every alternative before the next
+  (alternative by alternative, a short one that misreads the value wins over the long one that fits).
+  What is known to be stored goes through `apply_stored()`, tokens first.
 - `api` is a published contract: its configuration keys and signatures change only with
   `api::CONFIG_VERSION` (raised when a key changes meaning, never for a new optional key), and the
   controllers take every rule from it (`local\pattern` only for its constants), so a rule has one
@@ -127,14 +133,21 @@ upgrades, privacy, versioning").
   `pcre.backtrack_limit` and turns the JIT off for the one call, restoring both in `finally`; a
   null (aborted) result is "could not be checked" (`errorregexunchecked`), never a mismatch. The
   settings cap it at `REGEX_MAX_LENGTH` and try it on a probe value, a smoke test only.
-- Changing a field's mask or storage format does not rewrite stored values; display falls back
-  to the stored string when it does not fit the current mask.
+- A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
+  `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
+  earlier settings) under a lock per field; it writes only over the value it read. Values the new
+  settings reject stay, and display falls back to the stored string. profilefield_pattern has the
+  same task: a fix to one goes to the other.
+- Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
+  write a value the pattern rejects, with a developer `debugging()`, as profilefield_pattern does.
+  Restore bypasses it. The README's table is the contract.
 
 ## Testing notes
 
 The pure classes are tested directly (`tests/local/`); the controllers through the course
 handler with the core_customfield generator, whose `add_instance_data()` goes through
-`instance_form_save()` and therefore normalises. No Behat yet.
+`instance_form_save()` and therefore normalises, and drops a value the pattern rejects. Behat covers
+the typing formatter only.
 
 ## When in doubt
 
