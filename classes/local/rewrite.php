@@ -79,7 +79,18 @@ final class rewrite {
     }
 
     /**
-     * Whether a text typed without a mask is separated only where its new shape is
+     * Whether two texts have the same letters and digits, and the second is separated wherever the first is
+     *
+     * @param string $text
+     * @param string $other
+     * @return bool
+     */
+    public static function says_the_same(string $text, string $other): bool {
+        return self::same(self::letters($text), self::letters($other)) && self::keeps_punctuation($text, $other);
+    }
+
+    /**
+     * Whether a text is separated only where its new shape is
      *
      * @param string $before the text
      * @param string $after the new shape as it is shown, with the same letters and digits

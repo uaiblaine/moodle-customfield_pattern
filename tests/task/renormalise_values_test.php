@@ -16,6 +16,7 @@
 
 namespace customfield_pattern\task;
 
+use customfield_pattern\data_controller;
 use customfield_pattern\field_controller;
 use customfield_pattern\refusing_lock_factory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -277,6 +278,37 @@ final class renormalise_values_test extends \advanced_testcase {
             $this->configure($field, ['mask' => $mask]);
             $this->runAdhocTasks(renormalise_values::class);
             $this->assertSame($expected, $this->stored($field, $course)->charvalue, $mask);
+        }
+        ob_end_clean();
+    }
+
+    /**
+     * "Typed characters only" does not show a value left behind as another one, nor does the next change store that one
+     *
+     * @return void
+     */
+    public function test_a_value_left_behind_is_shown_as_stored(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '0(99) 9999']);
+        $course = $this->store($field, '0(62) 4502');
+        $shown = fn(): string => data_controller::create(
+            (int) $this->stored($field, $course)->id,
+            null,
+            \core_customfield\field_controller::create((int) $field->get('id'))
+        )->export_value();
+        $wrong = ['preset' => 'custom', 'mask' => '(99) 99999'];
+        ob_start();
+        foreach (['raw', 'masked', 'raw'] as $storeformat) {
+            $this->configure($field, $wrong + ['storeformat' => $storeformat]);
+            $this->runAdhocTasks(renormalise_values::class);
+            $this->assertSame('0(62) 4502', $this->stored($field, $course)->charvalue, $storeformat);
+            $this->assertSame('0(62) 4502', $shown(), $storeformat);
+        }
+        // Control: the settings that stored it, then their own typed characters.
+        foreach (['masked' => '0(62) 4502', 'raw' => '624502'] as $storeformat => $expected) {
+            $this->configure($field, ['mask' => '0(99) 9999', 'storeformat' => $storeformat]);
+            $this->runAdhocTasks(renormalise_values::class);
+            $this->assertSame($expected, $this->stored($field, $course)->charvalue, $storeformat);
+            $this->assertSame('0(62) 4502', $shown(), $storeformat);
         }
         ob_end_clean();
     }

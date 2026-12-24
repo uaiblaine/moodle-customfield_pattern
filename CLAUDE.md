@@ -152,7 +152,9 @@ upgrades, privacy, versioning").
   that stored it (README, "Troubleshooting"). Text typed without a mask has no such settings: its own punctuation has to stand where the mask has
   some. `rewrite_test` tries every pair of its masks: add a mask there before touching the class. For the same reason a save with
   the stored value handed back writes nothing.
-  Display falls back to the stored string. profilefield_pattern has the same task around the rule: a fix to its queue, lock or
+  The rule starts from what the replaced settings showed, so display has to be true first: under raw storage a value with punctuation of
+  its own was left by other settings, and `format_for_display()` gives it the mask only when `rewrite::says_the_same()`, else the stored
+  string. A left value without punctuation cannot be told from a raw one (README). profilefield_pattern has the same task around the rule: a fix to its queue, lock or
   write goes to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
   write a value the pattern rejects, with a developer `debugging()`, as profilefield_pattern does.

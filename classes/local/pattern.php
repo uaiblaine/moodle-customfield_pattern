@@ -233,6 +233,9 @@ final class pattern {
     /**
      * A stored value as it is shown: a raw value gets its mask back, anything else is unchanged
      *
+     * A value with punctuation of its own was not stored raw: other settings left it. It is shown as stored when the
+     * mask would group it in another way or add letters or digits, which {@see rewrite} would then take for the value.
+     *
      * @param string $stored the value as stored
      * @return string plain text, not escaped
      */
@@ -242,7 +245,10 @@ final class pattern {
         }
         $fitted = mask::apply_stored($stored, $this->masks);
         // A value stored under an earlier mask may not fit the current one: show it as stored.
-        return $fitted === null ? $stored : $fitted['masked'];
+        if ($fitted === null || (!mask::is_bare($stored) && !rewrite::says_the_same($stored, $fitted['masked']))) {
+            return $stored;
+        }
+        return $fitted['masked'];
     }
 
     /**
