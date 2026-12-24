@@ -120,7 +120,8 @@ upgrades, privacy, versioning").
   equal to a literal part of the value is a guess, and `punctuation_fits()` checks it against the punctuation
   typed: without that, a number one or two digits short is stored as another one. Where there is no punctuation to
   check, `is_unfinished()` refuses the reading for a value that is the beginning of the mask's shape; a raw field is
-  exempt for bare values (`$rawstorage`), which it must read back. The JS has no such exemption: it leaves the value alone.
+  exempt for bare values (`$rawstorage`), which it must read back. The by-run reading refuses, on every field, a value
+  that stops inside a run of literals (`ends_in_run()`: `202` or `REG202` where the mask has `2026`). The JS has no such exemption: it leaves the value alone.
 - `api` is a published contract: its configuration keys and signatures change only with
   `api::CONFIG_VERSION` (raised when a key changes meaning, never for a new optional key), and the
   controllers take every rule from it (`local\pattern` only for its constants), so a rule has one
@@ -142,7 +143,8 @@ upgrades, privacy, versioning").
   earlier settings) under a lock per field; it writes only over the value it read. Values the new
   settings reject stay, and so do those out of which the new mask reads other characters than the
   previous one (`previous` in the custom data): an old literal must not become part of a value. It reads a value
-  as the previous settings show it first, because only they know that a raw value has no literals.
+  as the previous settings show it first, because only they know that a raw value has no literals; without a mask in the
+  new settings it leaves the value alone.
   Display falls back to the stored string. profilefield_pattern has the same task: a fix to one goes
   to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to

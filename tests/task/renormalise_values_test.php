@@ -319,6 +319,28 @@ final class renormalise_values_test extends \advanced_testcase {
     }
 
     /**
+     * Without a format, a raw value stays as it is: the settings accept it, and say nothing about another shape
+     *
+     * @return void
+     */
+    public function test_a_raw_value_stays_when_the_format_is_removed(): void {
+        $field = $this->create_field(['preset' => 'cnpj', 'storeformat' => 'raw']);
+        $course = $this->store($field, self::CNPJ_RAW);
+
+        $this->configure($field, ['preset' => 'none']);
+        ob_start();
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame(self::CNPJ_RAW, $this->stored($field, $course)->charvalue);
+        $this->assertSame(1, (int) $this->stored($field, $course)->timemodified);
+
+        // Control: a format that stores another shape rewrites it.
+        $this->configure($field, ['preset' => 'cnpj', 'storeformat' => 'masked']);
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $this->assertSame(self::CNPJ, $this->stored($field, $course)->charvalue);
+    }
+
+    /**
      * A value the task left is not taken for another one when the course is saved again
      *
      * @return void

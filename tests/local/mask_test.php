@@ -83,6 +83,13 @@ final class mask_test extends \basic_testcase {
             'the prefix missing, groups as long as it' => ['11-22-33', ['55-99-99-99'], '55-11-22-33', '112233'],
             'not separated as the prefix is' => ['55 991234567', $ddi, '+55 (55) 99123-4567', '55991234567'],
             'a literal after the last token left out' => ['123', ['999CT', '99-9'], '123CT', '123'],
+            // The value stops inside the literals, with as many characters as there are to fill.
+            'one run typed, the next one in part' => ['REG202', ['REG-2026-999'], null, null],
+            'both runs typed whole' => ['REG2026202', ['REG-2026-999'], 'REG-2026-202', '202'],
+            'one run typed, the next one left out' => ['REG311', ['REG-2026-999'], 'REG-2026-311', '311'],
+            'the next one left out, digits apart as the tokens are' => ['REG 2-0-2', ['REG-2026 9-9-9'], 'REG-2026 2-0-2', '202'],
+            'literals left out, the last ones typed' => ['12/k', ['99km/k'], '12km/k', '12'],
+            'the same between the tokens' => ['11/2', ['9920/9'], '1120/2', '112'],
             // Numbers of other countries, whose code begins as the literal.
             'another country code' => ['+51 912 345 678', $ddi, null, null],
             'another country code, other groups' => ['+56 9 1234 5678', $ddi, null, null],
@@ -155,6 +162,10 @@ final class mask_test extends \basic_testcase {
             '0800 999 999' => '0800 080 012',
             'CT*******' => 'CTCTC1234',
             '9199-19' => '1111-11',
+            // More characters in the literals than there are to fill.
+            '2026/999' => '2026/202',
+            '0800 999' => '0800 080',
+            'REG-2026-999' => 'REG-2026-202',
         ];
         foreach ($values as $mask => $value) {
             $this->assertSame($value, mask::apply($value, [$mask])['masked']);
@@ -177,6 +188,10 @@ final class mask_test extends \basic_testcase {
         $this->assertNull(mask::apply('55119912345', $mask));
         // No raw value has punctuation.
         $this->assertNull(mask::apply('55-11-22', ['55-99-99-99'], true));
+        // Nor any of the literals: with one of them typed, the rest are missing.
+        $this->assertSame(['masked' => 'REG-2026-202', 'raw' => '202'], mask::apply('202', ['REG-2026-999'], true));
+        $this->assertSame(['masked' => 'REG-2026-202', 'raw' => '202'], mask::apply('REG2026202', ['REG-2026-999'], true));
+        $this->assertNull(mask::apply('REG202', ['REG-2026-999'], true));
     }
 
     /**

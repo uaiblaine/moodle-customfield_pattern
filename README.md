@@ -77,7 +77,8 @@ other, also when the value begins with the same digits: `+55 (55) 99123-4567`, `
 and `55991234567` are one number. In such a value the punctuation and spaces have to be where the mask has
 them: `+55 (11) 99123-45`, two digits short, is refused and not read as a number of area code 55, and so is
 `+51 912 345 678`, a number of another country. A value that is the beginning of a longer one, literals included,
-is refused as well: under `5599999999999`, `55119912345` is two digits short and not a number of area code 55.
+is refused as well: under `5599999999999`, `55119912345` is two digits short and not a number of area code 55, and
+under `2026/999`, `202` is the beginning of the literals and not the number 202, which has to be typed `2026/202`.
 
 That holds for a value that arrives whole: pasted, filled in by the browser, uploaded or sent by a web
 service. **Typed key by key in the form, a value that begins with the same digit as the literal needs the
@@ -92,7 +93,8 @@ literals when it fills the mask that way, so avoid alternatives that differ only
 **With "Store as" set to "Typed characters only", a mask with letters or digits as literals needs
 punctuation.** What that field stores has no literals, so under `5599999999999` it has to take `55119912345` as a
 whole value and cannot tell that two digits are missing. With `+55 (99) 99999-9999` a number typed in the form
-keeps its punctuation, and a short one is refused.
+keeps its punctuation, and a short one is refused. The literals before the first punctuation must also be fewer than
+the characters to fill: under `2026/999` that field takes `202` as a whole value.
 
 ### Where values are and are not checked
 
@@ -189,7 +191,8 @@ tables, through core's custom field API:
 Changing a field's format, mask, regular expression, maximum length or "Store as" queues an adhoc task
 that rewrites the field's stored values in the new shape on the next cron run, so that uniqueness and
 the My courses grouping keep comparing one shape. A stored value the new settings reject, or
-would read other characters out of than the earlier ones did, is left as it is.
+would read other characters out of than the earlier ones did, is left as it is, and so is every value they accept
+when the format is changed to "None": a field that stored typed characters only then shows them without punctuation.
 
 Like core's "Short text" field, its privacy provider is a `null_provider` that also implements
 core's `customfield_provider`: when the component that owns a custom field area exports a user's
