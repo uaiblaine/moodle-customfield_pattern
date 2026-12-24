@@ -169,6 +169,22 @@ final class api {
     }
 
     /**
+     * What a stored value becomes when the configuration it was stored under is replaced by another one
+     *
+     * Only what stands between its letters and digits may change, as they are shown: see {@see local\rewrite}. A consumer
+     * that keeps values calls this for each of them after a change of settings, and writes what it returns.
+     *
+     * @param array $previous the configuration that was replaced (see the class description), empty when it is not known
+     * @param array $config the one in force
+     * @param string $stored the value as stored
+     * @return string|null the value to store, which is the given one when it is right as it is; null when it has to stay
+     *      although the configuration in force would not store it so
+     */
+    public static function rewrite(array $previous, array $config, string $stored): ?string {
+        return local\rewrite::value(self::clean($previous), self::clean($config), $stored);
+    }
+
+    /**
      * Every preset with its localised name, in the order a settings form lists them
      *
      * @return array preset value => plain-text name

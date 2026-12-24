@@ -86,11 +86,12 @@ See `moodle-dev/cloud/README.md`.
 
 ```
 classes/api.php                public API for consumers outside customfield_data: config_errors, validate,
-                               normalise, format, presets, masks, input_attributes, element_type, js_init
+                               normalise, format, rewrite, presets, masks, input_attributes, element_type, js_init
 classes/field_controller.php   config form + validation; value API (normalise/validate/format_for_display) over api
 classes/data_controller.php    instance form element, validation, normalised save, export
 classes/local/pattern.php      the rules of one configuration (presets, storage, regex), pure
 classes/local/mask.php         mask parsing and strict application, pure static
+classes/local/rewrite.php      what a stored value becomes when the settings change, pure static
 classes/task/renormalise_values.php  rewrites stored values after a settings change
 classes/local/checkdigit.php   CPF and CNPJ (alphanumeric) check digits, pure static
 amd/src/mask.js                lenient typing aid, document-level input listener
@@ -140,28 +141,19 @@ upgrades, privacy, versioning").
   settings cap it at `REGEX_MAX_LENGTH` and try it on a probe value, a smoke test only.
 - A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
   `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
-  earlier settings) under a lock per field; it writes only over the value it read. `previous` alone is not enough: a
-  value an earlier change left behind belongs to older settings. So the task remembers every earlier setting that a
-  value not settled yet may have been stored under (plugin setting `earliersettings_<field id>`, removed with the
-  field), adds the `previous` of its own and of the waiting tasks, and rewrites a value only when all of them that
-  would store it exactly so ("Store as" included) lead to the same new value, the case aside (`*` changes it), or when only the
-  punctuation between its groups changes, which needs no earlier settings. Among the settings the results are compared (`agreed()`), not the
-  characters read: a narrowed mask (`+99` to `+55`) reads fewer and leads to the same value. `shape_of()` accepts a result
-  when people see the same groups of letters and digits, or when the current mask reads the same characters back and no literal was replaced
-  (`keeps_literals()`, by position: a year of the mask is part of the value people see). Do not guess in another way: accepting the
-  other shape too, or the last settings only, was tried and each misread or stranded values (`06245022464` of
-  `09999999999` fits `(99) 99999-9999`). A value the current
-  settings store as it is stays, and is settled (`is_settled()`: no earlier settings are needed for it) when no listed
-  setting reads it differently, or when the current mask shows it unchanged and takes none of its letters or digits for a
-  literal: a widened mask redefines its values, or every later one that begins as the old literal would be stranded.
-  Both conditions are needed. Known limit: a literal widened and "Store as" changed in one save strand the values (README,
-  "Troubleshooting"); reading what was shown as if typed now ends it, and the second condition with it, but turns the case `0-62` of
-  `several_changes_provider` into `062`, which is the owner's to decide. Settings without a mask are kept while any value is unsettled; what they stored is read as if
-  typed now, whatever its punctuation, but where an earlier mask stores the value exactly so, only in the exact shapes of
-  the current mask, or a prefix read as a digit strands the values of that mask. Every value is left when the new settings have no mask. For the same reason a save with
+  earlier settings) under a lock per field; it writes only over the value it read. `local\rewrite` (`api::rewrite()`,
+  which profilefield_pattern's task calls too) decides from two settings only, the replaced ones and those in force.
+- **A stored value changes only in what stands between its letters and digits** (decided 2026-12-24): the letters and digits
+  shown stay the same and in order, the case aside (`*` changes it), and both settings read the same typed characters. Accepted for it, and said in
+  the README: no year or prefix is put into, taken out of or replaced in a stored value, and a value left behind keeps its old shape, so
+  a unique field can accept the same number in the new one. Do not add an exception, nor remember earlier settings: ten reads in a row found
+  one more value that such a design stranded, merged or falsified. `leads_back()` makes the rule reversible and keeps two values
+  apart: what is rewritten is what the replaced settings show as their own and would store again. So a value left behind waits for the settings
+  that stored it (README, "Troubleshooting"). Text typed without a mask has no such settings: its own punctuation has to stand where the mask has
+  some. `rewrite_test` tries every pair of its masks: add a mask there before touching the class. For the same reason a save with
   the stored value handed back writes nothing.
-  Display falls back to the stored string. profilefield_pattern has the same task: a fix to one goes
-  to the other.
+  Display falls back to the stored string. profilefield_pattern has the same task around the rule: a fix to its queue, lock or
+  write goes to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
   write a value the pattern rejects, with a developer `debugging()`, as profilefield_pattern does.
   Restore bypasses it. The README's table is the contract.
