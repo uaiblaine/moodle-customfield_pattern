@@ -289,6 +289,37 @@ final class renormalise_values_test extends \advanced_testcase {
             'a value the regular expression rejects' => ['99-99', [[['mask' => '9999', 'regex' => '1.*']]], '23-45', '23-45'],
             'control: one it accepts' => ['99-99', [[['mask' => '9999', 'regex' => '1.*']]], '13-45', '1345'],
             'a value the last mask already stores' => ['9999', [[['mask' => '0999'], ['mask' => '9999|999']]], '0123', '0123'],
+            'the regular expression corrected after typed characters became formatted values' => [
+                $new,
+                [[['storeformat' => 'raw', 'regex' => '\d{11}']], [['storeformat' => 'masked']], [['regex' => '\(\d\d\) .*']]],
+                '62945022464', '(62) 94502-2464',
+            ],
+            'the regular expression corrected after formatted values became typed characters' => [
+                $new,
+                [[['storeformat' => 'raw', 'regex' => '\(\d\d\) .*']], [['maxlength' => 90]], [['regex' => '\d{11}']]],
+                '(62) 94502-2464', '62945022464',
+            ],
+            'a wrong mask corrected on a field that had no format' => [
+                '9-9', [[['preset' => 'none']], [['preset' => 'custom', 'mask' => '9999']], [['mask' => $new]]],
+                '62945022464', '(62) 94502-2464',
+            ],
+            'typed characters stored in between, no punctuation in the first mask' => [
+                '09999999999', [[['mask' => $new]], [['storeformat' => 'raw']], [['storeformat' => 'masked']]],
+                '06245022464', '06245022464',
+            ],
+            'the format removed in between, no punctuation in the first mask' => [
+                '09999999999', [[['preset' => 'none']], [['preset' => 'custom', 'mask' => $new]]], '06245022464', '06245022464',
+            ],
+            'a value two masks changed before one cron run read differently' => [
+                '0999', [[['mask' => '9999'], ['mask' => '9.99|99-99']]], '0123', '0123',
+            ],
+            'control: one only the first of them reads' => [
+                '0-999', [[['mask' => '9999'], ['mask' => '9.99|99-99']]], '0-123', '1.23',
+            ],
+            'two masks that read it alike but for the case' => [
+                '**-99', [[['mask' => 'AA-99'], ['mask' => 'AA99']]], 'ab-12', 'ab12',
+            ],
+            'a value the new mask stores as it is' => ['0999', [[['mask' => '9999|999']]], '0123', '0123'],
             'control: two masks that take the same characters' => [
                 $old, [[['mask' => '0-99-9999-9999']], [['mask' => '99 9999 9999']]], $left, '62 4502 2464',
             ],
@@ -327,6 +358,66 @@ final class renormalise_values_test extends \advanced_testcase {
         }
         ob_end_clean();
         $this->assertSame($expected, $this->stored($field, $course)->charvalue);
+    }
+
+    /**
+     * Earlier settings are remembered while a value they stored is left behind, and no longer
+     *
+     * @return void
+     */
+    public function test_earlier_settings_are_forgotten_with_their_last_value(): void {
+        $field = $this->create_field(['preset' => 'custom', 'mask' => '0999']);
+        $first = $this->store($field, '0123');
+        $listed = fn() => array_column(json_decode((string) get_config(
+            'customfield_pattern',
+            renormalise_values::EARLIER_SETTINGS . $field->get('id')
+        ), true) ?? [], 'mask');
+        ob_start();
+        $this->configure($field, ['mask' => '99.9']);
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame('12.3', $this->stored($field, $first)->charvalue);
+        $this->assertSame([], $listed());
+
+        // The first mask could read this one, but none of its values were left.
+        $second = $this->store($field, '0456');
+        $this->configure($field, ['mask' => '9999']);
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame(['99.9'], $listed());
+        $this->configure($field, ['mask' => '99-99']);
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame('04-56', $this->stored($field, $second)->charvalue);
+        $this->assertSame('12.3', $this->stored($field, $first)->charvalue);
+        $this->assertSame(['99.9'], $listed());
+
+        // Control: settings that take the value left behind end the list.
+        $this->configure($field, ['mask' => '9-9-9|99-99']);
+        $this->runAdhocTasks(renormalise_values::class);
+        $this->assertSame('1-2-3', $this->stored($field, $first)->charvalue);
+        $this->assertSame([], $listed());
+        ob_end_clean();
+    }
+
+    /**
+     * The earlier settings of a field go with it, and only its own
+     *
+     * @return void
+     */
+    public function test_a_deleted_field_leaves_no_earlier_settings(): void {
+        $deleted = $this->create_field(['preset' => 'custom', 'mask' => '99.9']);
+        $other = $this->create_field(['preset' => 'custom', 'mask' => '99.9'], 'other');
+        ob_start();
+        foreach ([$deleted, $other] as $field) {
+            $this->store($field, '12.3');
+            $this->configure($field, ['mask' => '9999']);
+        }
+        $this->runAdhocTasks(renormalise_values::class);
+        ob_end_clean();
+        $listed = fn($field) => get_config('customfield_pattern', renormalise_values::EARLIER_SETTINGS . $field->get('id'));
+        $this->assertNotFalse($listed($deleted));
+
+        $deleted->get_handler()->delete_field_configuration($deleted);
+        $this->assertFalse($listed($deleted));
+        $this->assertNotFalse($listed($other));
     }
 
     /**

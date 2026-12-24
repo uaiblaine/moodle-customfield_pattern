@@ -191,23 +191,27 @@ tables, through core's custom field API:
 
 - `customfield_field`: the field's settings (`configdata`: format, mask, regular expression,
   storage format and lengths), kept until an administrator deletes the field.
+- `config_plugins`: for a field with values left in an earlier shape, the format, mask and storage format they may have
+  been stored under (`earliersettings_<field id>`), kept until no such value is left or the field is deleted.
 - `customfield_data`: one value per field and instance (for course custom fields, per course), in
   `charvalue`, as stored by "Store as". Core removes the values with the field or with the
   instance they belong to (a course, for example).
 
 Changing a field's format, mask, regular expression, maximum length or "Store as" queues an adhoc task
 that rewrites the field's stored values in the new shape on the next cron run, so that uniqueness and
-the My courses grouping keep comparing one shape. Only a value in the shape the settings before the change stored,
-as "Store as" said, is rewritten, from its typed characters. Any other is left as it is: one the new settings reject,
-and one an earlier change already left, whose old literals another mask could read as part of the value. So is every
-value the new settings accept when the format is changed to "None": a field that stored typed characters only then
-shows them without punctuation. When the format was "None" before, both shapes of the new mask are rewritten. Saving
-the form with a value nobody touched does not rewrite it either.
+the My courses grouping keep comparing one shape.
 
-A value an earlier change left behind is protected only while the field stores formatted values. Once the field stores
-typed characters only, or has the format "None", such a value cannot be told from one typed there: when it has as many
-characters as the mask takes, the next change reads its old literals as part of it (`06245022464`, stored under
-`09999999999`, becomes `(06) 24502-2464` under `(99) 99999-9999`). Correct the values left behind before such a change.
+A value carries no mark of the settings it was stored under, so the task remembers the earlier settings that some value
+may still be in the shape of. It rewrites a value only when it is exactly what some of them store, as "Store as" said, and
+they all read the same characters in it. So a value that a wrong setting rejects is rewritten once the setting is
+corrected. Any other value is left as it is: one the new settings reject, one a user saves while the task runs, one no
+remembered settings store, and one they or the current settings read differently (`06245022464`, stored under `09999999999`, is not
+taken for a number typed under `(99) 99999-9999`). So is every value the new settings accept when the format is changed to
+"None": a field that stored typed characters only then shows them without punctuation. When the format was "None" before,
+both shapes of the new mask are rewritten. Saving the form with a value nobody touched does not rewrite it either.
+
+Settings changed under a version older than 2026100501 are not remembered: "Troubleshooting" says how to repair the
+values they left.
 
 Like core's "Short text" field, its privacy provider is a `null_provider` that also implements
 core's `customfield_provider`: when the component that owns a custom field area exports a user's
@@ -230,13 +234,14 @@ Troubleshooting
 
 - **The mask does not format while typing**: the AMD build is missing or stale; the server
   still normalises and validates the value on save.
-- **A value stored under an earlier mask shows unformatted**: after a change of settings an adhoc task
-  rewrites the values stored under the settings before the change that the new ones accept (run cron, or
-  `admin/cli/adhoc_task.php --execute`); any other is shown as stored until somebody types it again.
+- **A value stored under an earlier mask shows unformatted**: after a change of settings an adhoc task rewrites the
+  stored values that the new settings accept (run cron, or `admin/cli/adhoc_task.php --execute`). When a setting was
+  wrong, correct it and run cron again. A value still shown without its format has to be typed again, with its punctuation.
 - **Two courses hold the same unique value in different shapes**: the settings were changed under a
-  version that did not rewrite stored values. Change "Store as", save, change it back and save, then
-  run cron. Do not do this on a field whose mask changed, letters and digits included, before the values stored under
-  the earlier mask are corrected: they could be rewritten as other values ("Data stored" says why).
+  version that did not rewrite or remember stored values. Change "Store as", save, change it back and save, then
+  run cron. Typing the value again is not enough: the form shows it as it already is, and nothing is saved. Do not do this
+  on a field whose mask changed under such a version, letters and digits included, before the values stored under
+  the earlier mask are corrected: they could be rewritten as other values.
 
 
 License

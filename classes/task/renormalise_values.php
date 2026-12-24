@@ -31,9 +31,10 @@ use customfield_pattern\local\pattern;
  * task to run is the one that reads the last settings.
  *
  * A stored value may carry the literals of the mask it was stored under, and another mask may read one of
- * them as a character of the value. So a value is rewritten only when it is exactly what the settings before
- * the change store; one left behind by an earlier change is left again, until somebody corrects it. A mask that
- * stores typed characters only, or no mask, takes such a value for its own when it fits: nothing tells them apart.
+ * them as a character of the value. Nothing on the row says which settings those were, so a value is read by all the
+ * earlier settings that would store it exactly as it is, and rewritten only when they read the same characters in it.
+ * Settings are remembered ({@see self::EARLIER_SETTINGS}) while a value they may have stored is still in their shape,
+ * whether the current settings reject it or read it differently: later settings may take it.
  *
  * Custom data: `fieldid`, and `previous`, the settings before the change (absent in a task queued
  * by an earlier version).
@@ -45,6 +46,9 @@ use customfield_pattern\local\pattern;
 class renormalise_values extends \core\task\adhoc_task {
     /** @var string Lock type; the resource is the field id. */
     public const LOCK_TYPE = 'customfield_pattern_renormalise';
+
+    /** @var string Plugin setting, followed by the field id, that keeps the {@see self::earlier_settings()} still needed. */
+    public const EARLIER_SETTINGS = 'earliersettings_';
 
     /** @var int Seconds to wait before trying again a field another task is rewriting. */
     private const RETRY_DELAY = 60;
@@ -103,6 +107,9 @@ class renormalise_values extends \core\task\adhoc_task {
 
         $config = json_decode((string) $field->configdata, true);
         $config = is_array($config) ? $config : [];
+        $remembered = (string) get_config('customfield_pattern', self::EARLIER_SETTINGS . $fieldid);
+        $earlier = self::earlier_settings($fieldid, $previous, $remembered);
+        $needed = [];
         $rewritten = 0;
         $rejected = 0;
         $rows = $DB->get_recordset('customfield_data', ['fieldid' => $fieldid], 'id', 'id, charvalue');
@@ -111,45 +118,117 @@ class renormalise_values extends \core\task\adhoc_task {
             if (trim($stored) === '') {
                 continue;
             }
-            $normalised = self::new_shape($previous, $config, $stored);
-            if ($normalised === null) {
-                $rejected++;
-                continue;
-            }
-            if ($normalised !== $stored) {
+            $readings = self::readings($earlier, $config, $stored);
+            $normalised = self::new_shape($config, $stored, $readings);
+            if ($normalised !== null && $normalised !== $stored) {
                 $this->rewrite_value((int) $row->id, $stored, $normalised);
                 $rewritten++;
+                continue;
+            }
+            $rejected += $normalised === null ? 1 : 0;
+            if ($normalised === null || !self::is_settled($config, $stored, $readings)) {
+                $needed += $readings;
             }
         }
         $rows->close();
 
+        $needed = array_values(array_intersect_key($earlier, $needed));
+        $needed = $needed ? json_encode($needed) : '';
+        if ($needed !== $remembered) {
+            set_config(self::EARLIER_SETTINGS . $fieldid, $needed === '' ? null : $needed, 'customfield_pattern');
+        }
+
         mtrace("Custom field {$field->shortname}: {$rewritten} values in another shape rewritten, unless saved meanwhile; " .
-            "{$rejected} left as stored: the current settings reject them, or the previous ones did not store them.");
+            "{$rejected} left as stored: the current settings reject them, or the earlier ones do not tell what they hold.");
+    }
+
+    /**
+     * The settings the field's values may have been stored under
+     *
+     * Those remembered, those before the change, and those before each change whose task is still waiting: a value
+     * saved between two changes was stored under the later one. Only the settings a value is read by are kept, once each.
+     *
+     * @param int $fieldid customfield_field id
+     * @param array $previous the configuration before the change, empty when unknown
+     * @param string $remembered the settings an earlier run found still needed, as JSON
+     * @return array key => configuration, an empty one for settings without a mask
+     */
+    private static function earlier_settings(int $fieldid, array $previous, string $remembered): array {
+        $configs = array_filter((array) json_decode($remembered, true), 'is_array');
+        $configs[] = $previous;
+        foreach (\core\task\manager::get_adhoc_tasks(self::class) as $task) {
+            $data = $task->get_custom_data();
+            if ((int) ($data->fieldid ?? 0) === $fieldid) {
+                $configs[] = (array) ($data->previous ?? []);
+            }
+        }
+        $earlier = [];
+        foreach ($configs as $config) {
+            $config = array_intersect_key($config, ['preset' => true, 'mask' => true, 'storeformat' => true]);
+            $config = api::masks($config) ? $config : [];
+            $earlier[json_encode($config)] = $config;
+        }
+        return $earlier;
+    }
+
+    /**
+     * What each of the earlier settings that may have stored a value reads in it
+     *
+     * Without a mask a value was stored as it was typed, whatever it is: it is read in either shape of the current mask.
+     *
+     * @param array $earlier see {@see self::earlier_settings()}
+     * @param array $config the current configuration
+     * @param string $stored the stored value
+     * @return array key of the settings => the characters, null when settings without a mask do not tell them
+     */
+    private static function readings(array $earlier, array $config, string $stored): array {
+        $readings = [];
+        foreach ($earlier as $key => $settings) {
+            $free = !api::masks($settings);
+            $characters = $free ? self::characters($config, $stored, true) : self::characters($settings, $stored);
+            if ($free || $characters !== null) {
+                $readings[$key] = $characters;
+            }
+        }
+        return $readings;
+    }
+
+    /**
+     * The characters that all readings of a value have in common
+     *
+     * @param array $readings see {@see self::readings()}
+     * @return string|null null when there is none, or they differ in more than the case
+     */
+    private static function agreed(array $readings): ?string {
+        $readings = array_filter($readings, 'is_string');
+        if (count(array_unique(array_map('strtoupper', $readings))) !== 1) {
+            return null;
+        }
+        // A `*` token reads a letter in upper case: a lower-case one is as it was stored.
+        rsort($readings, SORT_STRING);
+        return $readings[0];
     }
 
     /**
      * A stored value in the shape the current settings store
      *
-     * A value the current settings would store as it is has nothing to change, whatever the previous ones read in it:
+     * A value the current settings would store as it is has nothing to change, whatever the earlier ones read in it:
      * it may have been saved after the change. Any other is taken apart by the settings it was stored under, and only
      * its characters are put in the new shape. Without a mask in the current settings any shape is theirs.
      *
-     * @param array $previous the configuration before the change
      * @param array $config the current configuration
      * @param string $stored the stored value
-     * @return string|null null when the current settings reject the value, or it is not one the previous settings stored
+     * @param array $readings see {@see self::readings()}
+     * @return string|null null when the current settings reject the value, or the readings do not tell what it holds
      */
-    private static function new_shape(array $previous, array $config, string $stored): ?string {
+    private static function new_shape(array $config, string $stored, array $readings): ?string {
         $shown = api::format($config, $stored);
         $accepted = api::validate($config, $shown) === null;
         if (!api::masks($config) || ($accepted && api::normalise($config, $shown) === $stored)) {
             return $accepted ? $stored : null;
         }
 
-        // Without a mask before the change, a value was stored as it was typed, in either shape of the new one.
-        $characters = api::masks($previous)
-            ? self::characters($previous, $stored)
-            : self::characters($config, $stored, true);
+        $characters = self::agreed($readings);
         if ($characters === null) {
             return null;
         }
@@ -160,6 +239,21 @@ class renormalise_values extends \core\task\adhoc_task {
         $normalised = api::normalise($config, $shown);
         // A mask with alternatives may read its own shape in another way.
         return self::characters($config, $normalised) === $characters ? $normalised : null;
+    }
+
+    /**
+     * Whether a value the current settings store as it is can only be theirs
+     *
+     * Not when earlier settings read other characters in it: they may have stored it. Nor without a mask, which says
+     * nothing about the shape a value is in.
+     *
+     * @param array $config the current configuration
+     * @param string $stored the stored value
+     * @param array $readings see {@see self::readings()}
+     * @return bool
+     */
+    private static function is_settled(array $config, string $stored, array $readings): bool {
+        return api::masks($config) && self::agreed([...array_values($readings), self::characters($config, $stored) ?? '']) !== null;
     }
 
     /**

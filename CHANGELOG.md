@@ -34,10 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the
   new shape, in an adhoc task on the next cron run, as the Pattern profile field already did. Before this a unique
   field accepted again a value stored in the earlier shape, and the My courses grouping showed one group per shape.
-  Only values in the shape the settings before the change stored are rewritten; one the new settings reject, or an
-  earlier change left behind, stays as it is, as does every value they accept when the format is changed to "None", and a
-  value saved while the task runs is kept. A value left behind can still be misread once the field stores typed characters
-  only or has no format: "Data stored" in the README says when.
+  A value is rewritten only when the earlier settings that would store it exactly as it is read the same characters in
+  it. They are remembered while such a value is left, so correcting a wrong setting (a regular expression that rejected
+  every value) rewrites what the wrong one left. One the new settings reject, or that can be read in two ways, stays as it
+  is, as does every value they accept when the format is changed to "None", and a value saved while the task runs is kept.
 - **Saving a form does not rewrite a value nobody touched**, which the current mask could read as another one when it was
   stored under an earlier mask.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the

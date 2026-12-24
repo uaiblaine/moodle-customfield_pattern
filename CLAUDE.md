@@ -140,14 +140,16 @@ upgrades, privacy, versioning").
   settings cap it at `REGEX_MAX_LENGTH` and try it on a probe value, a smoke test only.
 - A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
   `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
-  earlier settings) under a lock per field; it writes only over the value it read. It takes a value
-  apart only when it is exactly what the settings before the change store (`previous` in the custom data, its "Store as"
-  included), because `previous` is not always what the value was stored under: one an earlier change left behind carries
-  literals of an older mask. Do not accept the other shape too: bare digits left by `09999999999` fit `(99) 99999-9999`. Both
-  shapes are taken only when `previous` has no mask. Known limit: under raw storage or no mask a value left behind looks
-  like a typed one; only a record on the row would tell them apart.
-  A value the current settings already store is left first (it may have been saved after the change), and so is every one
-  when the new settings have no mask. For the same reason a save with the stored value handed back writes nothing.
+  earlier settings) under a lock per field; it writes only over the value it read. `previous` alone is not enough: a
+  value an earlier change left behind belongs to older settings. So the task remembers every earlier setting that a
+  value not settled yet may have been stored under (plugin setting `earliersettings_<field id>`, removed with the
+  field), adds the `previous` of its own and of the waiting tasks, and rewrites a value only when all of them that
+  would store it exactly so ("Store as" included) read the same characters. Do not guess in another way: accepting the
+  other shape too, or the last settings only, was tried and each misread or stranded values (`06245022464` of
+  `09999999999` fits `(99) 99999-9999`). A value the current settings store as it is stays, and is settled only when
+  no listed setting reads it differently. Settings without a mask are kept while any value is unsettled and read both
+  shapes of the current mask. Every value is left when the new settings have no mask. For the same reason a save with
+  the stored value handed back writes nothing.
   Display falls back to the stored string. profilefield_pattern has the same task: a fix to one goes
   to the other.
 - Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
