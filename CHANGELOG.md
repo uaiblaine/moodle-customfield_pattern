@@ -28,7 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   digits (`AAA-9999|AAA9A99`) it chose one by the number of characters alone and deleted what did not fit, so
   `ABC1D23` could not be typed. It now takes the alternative that keeps what was typed, and reads a value that
   arrives whole, pasted or filled in by the browser, as the server does. One the server would refuse stays as it
-  arrived, one digit too long included, instead of becoming another number that is accepted. Typed key by key, a value that begins with
+  arrived, one digit too long included, instead of becoming another number that is accepted. What is left after a deletion is formatted at the next key only: before, Delete at the start of a value took
+  nothing away, because the mask put its prefix back at once. Typed key by key, a value that begins with
   the same digit as a literal of the mask (`+55`) still has to be typed with the literal. The help of
   "Custom mask" says which alternative is used.
 - **Changing a field's format, mask, regular expression, length or "Store as" rewrites its stored values** in the

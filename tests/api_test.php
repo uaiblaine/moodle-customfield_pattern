@@ -401,6 +401,31 @@ final class api_test extends \advanced_testcase {
     }
 
     /**
+     * A long value is checked without PCRE's JIT, whatever the site's setting says
+     *
+     * The JIT keeps its own small stack and gives up on this value, which the interpreter answers well below the
+     * match limit.
+     *
+     * @return void
+     */
+    public function test_a_long_value_is_checked_without_the_jit(): void {
+        $value = str_repeat('ab', 10000);
+        $sitejit = ini_get('pcre.jit');
+        ini_set('pcre.jit', '1');
+        try {
+            // The precondition, on builds that have the JIT: with it on, PCRE cannot answer.
+            if (PCRE_JIT_SUPPORT) {
+                $this->assertFalse(preg_match('/^(a|b)+$/uD', $value));
+                $this->assertSame(PREG_JIT_STACKLIMIT_ERROR, preg_last_error());
+            }
+            $this->assertNull(api::validate(['regex' => '(a|b)+'], $value));
+            $this->assertSame(get_string('errorregex', 'customfield_pattern'), api::validate(['regex' => '(a|c)+'], $value));
+        } finally {
+            ini_set('pcre.jit', (string) $sitejit);
+        }
+    }
+
+    /**
      * Plain expressions on long values still answer yes or no
      *
      * @return void
