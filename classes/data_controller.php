@@ -96,13 +96,23 @@ class data_controller extends \core_customfield\data_controller {
             $errors[$elementname] = $error;
         }
 
-        // The stored values are normalised, so the uniqueness check must compare normalised values.
-        $data[$elementname] = $field->normalise_value($value);
+        // What is stored is normalised, so the uniqueness check must compare normalised values; a value handed back
+        // as it is stored stays as it is ({@see self::instance_form_save()}).
+        $data[$elementname] = $this->is_stored_value($value) ? (string) $this->get_value() : $field->normalise_value($value);
         return $errors + parent::instance_form_validation($data, $files);
     }
 
     /**
-     * Save the submitted value normalised: trimmed, fitted into the mask, masked or raw
+     * Save the submitted value normalised (trimmed, fitted into the mask, masked or raw), never one the pattern rejects
+     *
+     * The instance forms validate before they save, but other callers of the handler do not
+     * (core_course_create_courses and core_course_update_courses, for example). A value the pattern
+     * rejects is then not written and the stored one stays, because the next person to open the form
+     * could not save it. Those callers have no error channel, so the refusal is reported to
+     * developers only.
+     *
+     * Nothing is written when the value is the stored one, as the form was given it: it may predate the
+     * current settings, whose mask could read it as another value.
      *
      * @param \stdClass $datanew data coming from the form
      * @return void
@@ -110,11 +120,38 @@ class data_controller extends \core_customfield\data_controller {
     public function instance_form_save(\stdClass $datanew) {
         $elementname = $this->get_form_element_name();
         if (property_exists($datanew, $elementname)) {
+            $field = $this->get_pattern_field();
+            $value = (string) $datanew->{$elementname};
+            if ($this->is_stored_value($value)) {
+                return;
+            }
+            $error = $field->validate_value($value);
+            if ($error !== null) {
+                debugging("Custom field {$field->get('shortname')} of instance {$this->get('instanceid')} kept its stored " .
+                    'value: ' . strip_tags($error), DEBUG_DEVELOPER);
+                return;
+            }
             // A copy: the handler passes the same object to every field of the instance.
             $datanew = clone $datanew;
-            $datanew->{$elementname} = $this->get_pattern_field()->normalise_value((string) $datanew->{$elementname});
+            $datanew->{$elementname} = $field->normalise_value($value);
         }
         parent::instance_form_save($datanew);
+    }
+
+    /**
+     * Whether a submitted value is the stored one, in its stored or its displayed shape
+     *
+     * @param string $value the submitted value
+     * @return bool
+     */
+    private function is_stored_value(string $value): bool {
+        // Without a row get_value() answers the field's default, which is stored nowhere.
+        if (!$this->get('id')) {
+            return false;
+        }
+        $stored = (string) $this->get_value();
+        $shapes = [trim($stored), trim($this->get_pattern_field()->format_for_display($stored))];
+        return in_array(trim($value), $shapes, true);
     }
 
     /**

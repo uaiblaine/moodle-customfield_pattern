@@ -86,11 +86,13 @@ See `moodle-dev/cloud/README.md`.
 
 ```
 classes/api.php                public API for consumers outside customfield_data: config_errors, validate,
-                               normalise, format, presets, masks, input_attributes, element_type, js_init
+                               normalise, format, rewrite, presets, masks, input_attributes, element_type, js_init
 classes/field_controller.php   config form + validation; value API (normalise/validate/format_for_display) over api
 classes/data_controller.php    instance form element, validation, normalised save, export
 classes/local/pattern.php      the rules of one configuration (presets, storage, regex), pure
 classes/local/mask.php         mask parsing and strict application, pure static
+classes/local/rewrite.php      what a stored value becomes when the settings change, pure static
+classes/task/renormalise_values.php  rewrites stored values after a settings change
 classes/local/checkdigit.php   CPF and CNPJ (alphanumeric) check digits, pure static
 amd/src/mask.js                lenient typing aid, document-level input listener
 ```
@@ -110,7 +112,17 @@ upgrades, privacy, versioning").
 
 - The server is the authority: `local\mask::apply()` is strict (an unexpected character or a
   missing token rejects the value) while `amd/src/mask.js` drops what does not fit. Keep the
-  token classes of the two in step; nothing tests the JS.
+  token classes of the two in step, and the readings below in `fitComplete()`; only
+  `tests/behat/pattern_field.feature` tests the JS.
+- An alphanumeric literal (`+55`) cannot be told from typed data by looking at one character, and a short value can
+  fill the tokens with it (`95/26` in `9999/26`). One rule, in `mask::apply()`, for every position of the literals: a run is
+  typed or left out whole; a value that leaves one out needs its punctuation where the mask has it (`fill()`'s `agrees`) and
+  no other reading with literals among the characters it took and other characters missing (`reads_otherwise()`). When in
+  doubt it refuses. Do not add an exemption for one position of the literals: that was done four times and each left
+  another. Exempt is only a bare value where raw values are stored (`$rawstorage`), which must be read back. The search goes
+  through the units once with a set of states, because a backtracking one took seconds on a 512-character mask.
+  What is known to be stored goes through `apply_stored()`, tokens first. `fitComplete()` in the JS is the twin and leaves a
+  value alone when it finds no reading.
 - `api` is a published contract: its configuration keys and signatures change only with
   `api::CONFIG_VERSION` (raised when a key changes meaning, never for a new optional key), and the
   controllers take every rule from it (`local\pattern` only for its constants), so a rule has one
@@ -127,14 +139,33 @@ upgrades, privacy, versioning").
   `pcre.backtrack_limit` and turns the JIT off for the one call, restoring both in `finally`; a
   null (aborted) result is "could not be checked" (`errorregexunchecked`), never a mismatch. The
   settings cap it at `REGEX_MAX_LENGTH` and try it on a probe value, a smoke test only.
-- Changing a field's mask or storage format does not rewrite stored values; display falls back
-  to the stored string when it does not fit the current mask.
+- A change of a setting the values depend on (`field_controller::VALUE_SETTINGS`) queues
+  `task\renormalise_values`, after the settings are saved, one task per change (a running one has read the
+  earlier settings) under a lock per field; it writes only over the value it read. `local\rewrite` (`api::rewrite()`,
+  which profilefield_pattern's task calls too) decides from two settings only, the replaced ones and those in force.
+- **A stored value changes only in what stands between its letters and digits** (decided 2026-12-24): the letters and digits
+  shown stay the same and in order, the case aside (`*` changes it), and both settings read the same typed characters. Accepted for it, and said in
+  the README: no year or prefix is put into, taken out of or replaced in a stored value, and a value left behind keeps its old shape, so
+  a unique field can accept the same number in the new one. Do not add an exception, nor remember earlier settings: ten reads in a row found
+  one more value that such a design stranded, merged or falsified. `leads_back()` makes the rule reversible and keeps two values
+  apart: what is rewritten is what the replaced settings show as their own and would store again. So a value left behind waits for the settings
+  that stored it (README, "Troubleshooting"). Text typed without a mask has no such settings: its own punctuation has to stand where the mask has
+  some. `rewrite_test` tries every pair of its masks: add a mask there before touching the class. For the same reason a save with
+  the stored value handed back writes nothing.
+  The rule starts from what the replaced settings showed, so display has to be true first: under raw storage a value with punctuation of
+  its own was left by other settings, and `format_for_display()` gives it the mask only when `rewrite::says_the_same()`, else the stored
+  string. A left value without punctuation cannot be told from a raw one (README). profilefield_pattern has the same task around the rule: a fix to its queue, lock or
+  write goes to the other.
+- Not every save is validated (course web services): `data_controller::instance_form_save()` refuses to
+  write a value the pattern rejects, with a developer `debugging()`, as profilefield_pattern does.
+  Restore bypasses it. The README's table is the contract.
 
 ## Testing notes
 
 The pure classes are tested directly (`tests/local/`); the controllers through the course
 handler with the core_customfield generator, whose `add_instance_data()` goes through
-`instance_form_save()` and therefore normalises. No Behat yet.
+`instance_form_save()` and therefore normalises, and drops a value the pattern rejects. Behat covers
+the typing formatter only.
 
 ## When in doubt
 
