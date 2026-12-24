@@ -183,6 +183,104 @@ final class rewrite_test extends \basic_testcase {
     }
 
     /**
+     * Two changes of settings with "Typed characters only" between them, and a value with punctuation the first leaves
+     *
+     * @return array
+     */
+    public static function left_behind_provider(): array {
+        $phone = '+55 (99) 99999-9999';
+        $changes = fn(string $first, string $second, string $stored, string $between, string $last): array =>
+            [[self::config($first), self::config($second, 'raw'), self::config($second)], $stored, $between, $last];
+        $number = '0(62) 4502-2464';
+        return [
+            'text the mask would group in another way' => $changes('', 'phone_br', $number, $number, $number),
+            'a value of a mask that groups in another way' => $changes('0(99) 9999-9999', 'phone_br', $number, $number, $number),
+            'a prefix the value does not have' => $changes('', $phone, '(11) 99123-4567', '(11) 99123-4567', '(11) 99123-4567'),
+            'a year the value does not have' => $changes('99-99', '2027/99-99', '01-23', '01-23', '01-23'),
+            'control: text the mask only separates further' =>
+                $changes('', 'phone_br', '(62) 945022464', '62945022464', '(62) 94502-2464'),
+        ];
+    }
+
+    /**
+     * A value with punctuation of its own says what it says: it is not shown as another one, nor stored so by a later change
+     *
+     * @param array $settings three configurations, in the order they were in force
+     * @param string $stored a value stored under the first
+     * @param string $between what is stored after the first change
+     * @param string $last what is stored after the second
+     * @return void
+     */
+    #[DataProvider('left_behind_provider')]
+    public function test_a_value_left_behind_is_not_taken_for_another(
+        array $settings,
+        string $stored,
+        string $between,
+        string $last
+    ): void {
+        [$first, $raw, $masked] = $settings;
+        $this->assertSame($between, api::rewrite($first, $raw, $stored) ?? $stored);
+        $this->assertSame($last, api::format($raw, $between));
+        $this->assertSame($last, api::rewrite($raw, $masked, $between) ?? $between);
+        // Another change that keeps the storage format.
+        $this->assertSame($between, api::rewrite($raw, $raw + ['maxlength' => '90'], $between) ?? $between);
+        // The first settings put back.
+        $this->assertSame($between, api::rewrite($raw, $first, $between) ?? $between);
+    }
+
+    /**
+     * Whatever settings stored a value with punctuation, those that store typed characters only show its letters and
+     * digits, apart where they are apart in it, and the change after them does not store others
+     *
+     * @return void
+     */
+    public function test_a_punctuated_value_is_never_shown_as_another(): void {
+        $letters = fn(string $text): string => strtoupper(preg_replace('/[^0-9A-Za-z]+/', '', $text));
+        $apart = function (string $text): array {
+            // How many letters and digits stand before each separator.
+            $groups = preg_split('/[^0-9A-Za-z]+/', $text, -1, PREG_SPLIT_NO_EMPTY);
+            $count = 0;
+            return array_slice(array_map(function (string $group) use (&$count): int {
+                return $count += strlen($group);
+            }, $groups), 0, -1);
+        };
+        $masks = array_merge(self::MASKS, ['2027/99-99']);
+        $values = [];
+        foreach ($masks as $mask) {
+            $config = self::config($mask);
+            $accepted = array_filter(self::TYPED, fn(string $typed): bool => api::validate($config, $typed) === null);
+            foreach ($accepted as $typed) {
+                $stored = api::normalise($config, $typed);
+                if ($letters($stored) !== strtoupper($stored)) {
+                    $values[$stored] = $stored;
+                }
+            }
+        }
+
+        $broken = [];
+        $restored = 0;
+        foreach ($values as $stored) {
+            foreach (array_filter($masks) as $mask) {
+                $raw = self::config($mask, 'raw');
+                $shown = api::format($raw, $stored);
+                $restored += (int) ($shown !== $stored);
+                if ($letters($shown) !== $letters($stored) || array_diff($apart($stored), $apart($shown))) {
+                    $broken[] = "'{$mask}' shows {$stored} as {$shown}";
+                }
+                foreach ($masks as $next) {
+                    $config = self::config($next);
+                    $after = api::format($config, api::rewrite($raw, $config, $stored) ?? $stored);
+                    if ($letters($after) !== $letters($stored)) {
+                        $broken[] = "'{$mask}' raw to '{$next}': {$stored} became {$after}";
+                    }
+                }
+            }
+        }
+        $this->assertSame([], $broken);
+        $this->assertGreaterThan(20, $restored, 'Control: a mask adds its punctuation to some of them');
+    }
+
+    /**
      * For every pair of settings and every value the first of them store: the letters and digits people see stay the
      * same, two values never become one, and the first settings put back give the value back
      *

@@ -158,7 +158,8 @@ final class api {
      * A stored value as it is shown: a raw-stored value gets its mask back
      *
      * A value that does not fit the current mask (stored under an earlier configuration) is
-     * returned as stored.
+     * returned as stored, and so is one with punctuation of its own that the mask would group in
+     * another way or complete with letters or digits.
      *
      * @param array $config the configuration (see the class description)
      * @param string $stored the value as stored

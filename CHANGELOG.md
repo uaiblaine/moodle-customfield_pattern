@@ -40,6 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the new one: for a new year, add the new mask beside the old one (`2027/9999|2026/9999`). Changing the settings back brings the
   rewritten values back. Text typed while the format was "None" gets the punctuation of the new mask; every value stays when the
   format is changed to "None", and a value saved while the task runs is kept.
+- **A value left in an earlier shape is no longer shown as another one.** With "Typed characters only", `0(62) 4502-2464`, stored
+  under another mask, was shown as `(06) 24502-2464` by the Brazilian phone format, and the next change of settings would have stored
+  that number. A value with punctuation of its own is now shown as stored wherever the mask would group it in another way or add
+  letters or digits to it. `api::format()` does so for every consumer.
 - **Saving a form does not rewrite a value nobody touched**, which the current mask could read as another one when it was
   stored under an earlier mask.
 - **A value the pattern rejects is no longer stored by callers that do not validate**, such as the

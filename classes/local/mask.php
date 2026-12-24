@@ -251,7 +251,7 @@ final class mask {
      * @return array|null see {@see self::apply()}
      */
     public static function apply_stored(string $stored, array $alternatives): ?array {
-        if (preg_match('/^[0-9A-Za-z]+\z/', $stored) && strlen($stored) <= self::max_token_count($alternatives)) {
+        if (self::is_bare($stored) && strlen($stored) <= self::max_token_count($alternatives)) {
             $chars = self::chars($stored);
             $gaps = array_fill(0, count($chars) + 1, []);
             $result = self::first_fit($chars, $gaps, array_map([self::class, 'units'], $alternatives), false, false);
@@ -260,6 +260,16 @@ final class mask {
             }
         }
         return self::apply($stored, $alternatives);
+    }
+
+    /**
+     * Whether a value is ASCII letters and digits only, as every raw value is
+     *
+     * @param string $value
+     * @return bool
+     */
+    public static function is_bare(string $value): bool {
+        return (bool) preg_match('/^[0-9A-Za-z]+\z/', $value);
     }
 
     /**
